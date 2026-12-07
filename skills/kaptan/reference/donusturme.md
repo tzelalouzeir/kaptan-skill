@@ -48,7 +48,7 @@ K pod-ac --ad llm --sku h200-1g18 --imaj vllm/vllm-openai:v0.28.0 --internet \
 
 1. Her servis bir pod. Pod adını servis adından türet: `db` servisi → `db` pod'u → diğer pod'lar ona `db-svc:5432` ile ulaşır. Compose'taki `db:5432` gibi adresleri env'de `db-svc:5432` yap.
 2. Ağa açılan her servise `ports` ver (dışarı açılmayacak olsa bile; servis kaydı buna bağlı).
-3. `depends_on` sırasını elle uygula: bağımlı pod'u açmadan önce öncekinin hazır olduğunu kontrol et (`K calistir --pod db "pg_isready"`).
+3. `depends_on` sırasını elle uygula: bağımlı pod'u açmadan önce öncekinin hazır olduğunu kontrol et (`K calistir --pod db "pg_isready"`). Komutun içine bekleme döngüsü yazacaksan önce imajda hangi araç olduğuna bak: `nc`, `curl`, `getent` çoğu imajda yoktur (LiteLLM imajında üçü de yok) ve döngü sonsuza kadar sürer. Python'lu imajda `python3 -c "import socket; socket.create_connection(('db-svc', 5432), 3)"` kullan.
 4. Dışarı yalnızca kullanıcının tarayıcıda açacağı servisi aç (`expose_ingress`, tek `web_port`).
 5. Uygulama kendi adresini mutlak URL olarak üretiyorsa "public/base URL" ayarını `https://kptnpods.isnet.net.tr` yap (aşağıdaki LiteLLM örneği).
 6. `healthcheck` karşılığı yok; hazır olduğunu port/log ile sen kontrol edersin.
