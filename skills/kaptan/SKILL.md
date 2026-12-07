@@ -14,6 +14,7 @@ Gao Kaptan, İşNet'in Kubernetes tabanlı GPU bulutudur. Pod açarsın, içinde
 Bu skill yüklendiğinde gösterilen temel dizindeki `scripts/kaptan.py`. Yalnızca Python 3.9+ standart kütüphanesi gerekir. Aşağıda `K` = `python3 <skill-dizini>/scripts/kaptan.py`.
 
 ```bash
+K doktor                     # kurulum/giriş/bakiye/stok kontrolü: Kaptan işinde ilk komut
 K giris                      # bilgileri dener, token'ı önbelleğe alır (~/.cache/kaptan/)
 K katalog                    # satın alınabilir paketler: SKU, vCPU, RAM, MIG, ₺/saat
 K projeler | podlar | volumeler | bakiye | zonlar
@@ -34,18 +35,15 @@ K llm "soru" [--model Qwen/Qwen3.8-27B-FP8]  /  K modeller
 
 `--pod` ve `--proje` yerine `KAPTAN_POD` ve `KAPTAN_PROJE` ayarlanabilir. Tek proje ya da tek pod varsa otomatik seçilir.
 
-## Kurulum kontrolü
+## Kurulum ve giriş
 
-İlk iş `K giris`. "Giriş bilgisi yok" derse kullanıcıdan `~/.config/kaptan/kaptan.env` dosyasını oluşturmasını iste; parolayı sohbete yazdırma:
+Kaptan'la ilgili ilk işte `K doktor` çalıştır. Python, giriş bilgisi, erişim, giriş, proje, bakiye ve stok satırlarını ✔/✘ olarak verir.
 
-```
-KAPTAN_USERNAME=kullanici_adi_veya_eposta
-KAPTAN_PASSWORD=...
-KAPTAN_API_KEY=sk-...        # yalnızca llm için: Panel → LLM Servisi → Anahtarlar
-KAPTAN_PROJE=proje-adi        # isteğe bağlı
-```
-
-`chmod 600 ~/.config/kaptan/kaptan.env`. Çalışma klasöründeki `.env` ve ortam değişkenleri de okunur.
+- **Giriş bilgisi yok:** Parolayı sohbette isteme. Kullanıcıya yeni bir terminal penceresinde `python3 <tam-yol>/kaptan.py kurulum` çalıştırmasını söyle (Windows'ta `py`). Tam yolu `doktor` çıktısı verir. Bu sihirbaz parolayı gizli sorar, girişi dener, varsayılan projeyi ve isteğe bağlı LLM anahtarını `~/.config/kaptan/kaptan.env` dosyasına (izin 600) yazar. `kurulum`'u kendin çalıştırma; terminal dışında reddeder.
+- **Kullanıcı parolasını sohbete yine de yazdıysa:** Tekrar etme, dosyaya da yazma. Parolayı panelden değiştirmesini ve `kurulum`'u terminalde çalıştırmasını öner.
+- **Hesabı yoksa:** https://kaptan.isnet.net.tr adresinden kayıt, ardından e-posta doğrulaması. Hoş geldin bakiyesi küçük denemeler içindir. Bakiye yüklemek firma/KYB bilgisi ister.
+- **Giriş 401/400:** Bilgi yanlış ya da e-posta doğrulanmamış. **429:** Bekle, tekrar deneme.
+- Ayar sırası: ortam değişkenleri > çalışma klasöründeki `.env` > `~/.config/kaptan/kaptan.env`. `K cikis` token'ı siler; `--hepsi` kayıtlı bilgileri de siler.
 
 ## Pod açma akışı
 

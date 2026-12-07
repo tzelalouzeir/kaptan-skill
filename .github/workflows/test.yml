@@ -1,0 +1,31 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Çevrimdışı testler
+        run: python -m unittest discover -s tests -v
+      - name: CLI yardım çıktısı
+        run: python skills/kaptan/scripts/kaptan.py --help
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: JSON bildirimleri ve skill başlığı
+        run: |
+          python -c "import json; [json.load(open(f)) for f in ('.claude-plugin/plugin.json', '.claude-plugin/marketplace.json')]"
+          head -1 skills/kaptan/SKILL.md | grep -q '^---$'
+          grep -q '^name: kaptan$' skills/kaptan/SKILL.md
+          grep -q '^description: ' skills/kaptan/SKILL.md

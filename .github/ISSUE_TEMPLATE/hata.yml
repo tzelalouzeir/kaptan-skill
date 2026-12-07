@@ -1,0 +1,29 @@
+name: Hata bildirimi
+description: Skill ya da kaptan.py beklendiği gibi çalışmadı
+labels: [hata]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Parola, token, API anahtarı ya da erişim URL'si yapıştırma.** Kaptan hata mesajındaki `ref` kodu yeterli.
+  - type: textarea
+    id: ne
+    attributes:
+      label: Ne yapmaya çalıştın, ne oldu?
+    validations:
+      required: true
+  - type: textarea
+    id: komut
+    attributes:
+      label: Çalışan komut ve hata çıktısı
+      description: "Örnek: `kaptan.py pod-ac ...` ve `HATA: API 400: ... (ref XXXX-XXXX)`"
+      render: text
+  - type: textarea
+    id: doktor
+    attributes:
+      label: "`kaptan.py doktor` çıktısı"
+      render: text
+  - type: input
+    id: surum
+    attributes:
+      label: "`kaptan.py --surum` ve işletim sistemi"

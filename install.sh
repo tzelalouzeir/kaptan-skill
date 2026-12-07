@@ -2,32 +2,34 @@
 # Kaptan skill'ini Claude Code'a elle kurar (eklenti sistemi kullanılmıyorsa).
 #   sh install.sh            -> ~/.claude/skills/kaptan  (tüm projelerde)
 #   sh install.sh --proje    -> ./.claude/skills/kaptan  (yalnızca bu proje)
+# Ayrıca ~/.local/bin/kaptan kısayolunu kurar: `kaptan kurulum`, `kaptan katalog` ...
 set -eu
 KAYNAK="$(cd "$(dirname "$0")" && pwd)/skills/kaptan"
 if [ "${1:-}" = "--proje" ]; then HEDEF="$(pwd)/.claude/skills/kaptan"; else HEDEF="$HOME/.claude/skills/kaptan"; fi
 
-command -v python3 >/dev/null 2>&1 || { echo "python3 gerekli (3.9+)"; exit 1; }
+PY=""
+for aday in python3 python; do
+  if command -v "$aday" >/dev/null 2>&1 && "$aday" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then PY="$aday"; break; fi
+done
+[ -n "$PY" ] || { echo "Python 3.9 veya üstü gerekli: https://www.python.org/downloads/"; exit 1; }
+
 mkdir -p "$(dirname "$HEDEF")"
 rm -rf "$HEDEF"
 cp -R "$KAYNAK" "$HEDEF"
-echo "Skill kuruldu: $HEDEF"
+echo "✔ Skill kuruldu: $HEDEF"
 
-AYAR="$HOME/.config/kaptan/kaptan.env"
-if [ ! -f "$AYAR" ]; then
-  mkdir -p "$(dirname "$AYAR")"; chmod 700 "$(dirname "$AYAR")"
-  cat > "$AYAR" <<'AYARLAR'
-# Gao Kaptan giriş bilgileri. Bu dosyayı kimseyle paylaşma, git'e koyma.
-KAPTAN_USERNAME=
-KAPTAN_PASSWORD=
-# Yalnızca LLM için: Panel -> LLM Servisi -> Anahtarlar
-KAPTAN_API_KEY=
-# İsteğe bağlı varsayılanlar
-KAPTAN_PROJE=
-KAPTAN_POD=
-AYARLAR
-  chmod 600 "$AYAR"
-  echo "Ayar şablonu oluşturuldu: $AYAR  -> kullanıcı adı ve parolanı yaz."
-else
-  echo "Ayar dosyası zaten var: $AYAR"
-fi
-echo "Dene: python3 \"$HEDEF/scripts/kaptan.py\" giris && python3 \"$HEDEF/scripts/kaptan.py\" katalog"
+BIN="$HOME/.local/bin"
+mkdir -p "$BIN"
+cat > "$BIN/kaptan" <<KISAYOL
+#!/usr/bin/env sh
+exec $PY "$HEDEF/scripts/kaptan.py" "\$@"
+KISAYOL
+chmod +x "$BIN/kaptan"
+echo "✔ Kısayol: $BIN/kaptan"
+case ":$PATH:" in *":$BIN:"*) ;; *) echo "  (PATH'te değil: kabuk ayarına ekle →  export PATH=\"\$HOME/.local/bin:\$PATH\")";; esac
+
+echo
+echo "Sıradaki adım: giriş bilgilerini gir (parola gizli sorulur):"
+echo "  kaptan kurulum     # ya da: $PY \"$HEDEF/scripts/kaptan.py\" kurulum"
+echo "Sonra kontrol et:"
+echo "  kaptan doktor"

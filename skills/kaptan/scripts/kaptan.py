@@ -4,6 +4,8 @@
 Yalnızca Python standart kütüphanesi kullanır; pip kurulumu gerekmez.
 Sırları ve API cevaplarındaki erişim token'larını ekrana yazmaz.
 
+    python3 kaptan.py kurulum                       # ilk kez: giriş bilgileri (parola gizli sorulur)
+    python3 kaptan.py doktor                        # her şey yolunda mı
     python3 kaptan.py giris                         # bilgileri dener, token'ı önbelleğe alır
     python3 kaptan.py katalog                       # satın alınabilir paketler (SKU)
     python3 kaptan.py projeler | podlar | volumeler | bakiye | zonlar
@@ -35,7 +37,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SURUM = "1.0.0"
+SURUM = "1.1.0"
 AYAR_DOSYASI = Path.home() / ".config" / "kaptan" / "kaptan.env"
 TOKEN_DOSYASI = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kaptan" / "token.json"
 PARCA = 100_000          # gonder: exec başına base64 karakteri (tek argüman sınırı ~128 KB)
@@ -139,8 +141,8 @@ def token(zorla_giris: bool = False) -> str:
             return _token_kaydet(c.get("data", c), d["yenileme"])
     k, p = ayar("KAPTAN_USERNAME"), ayar("KAPTAN_PASSWORD")
     if not (k and p):
-        raise KaptanHata(f"Giriş bilgisi yok. {AYAR_DOSYASI} dosyasına KAPTAN_USERNAME ve "
-                         "KAPTAN_PASSWORD yaz (chmod 600) ya da ortam değişkeni olarak ver.")
+        raise KaptanHata("Giriş bilgisi yok. Kendi terminalinde çalıştır:\n"
+                         f"  python3 {Path(__file__).resolve()} kurulum")
     s, c = _istek("/auth/login", veri={"email_or_username": k, "password": p})
     if s == 429:
         raise KaptanHata("Giriş hız sınırına takıldı (429). Bekle; tekrar tekrar denemek kilidi uzatır.")
@@ -395,6 +397,132 @@ def pod_ac(a) -> dict:
     return sonuc
 
 
+# ----------------------------------------------------------------- kurulum, doktor
+
+def _ayar_yaz(degerler: dict[str, str]) -> None:
+    """kaptan.env'i 600 izinle yazar; dosyadaki diğer anahtarları korur."""
+    eski = _dosya_oku(AYAR_DOSYASI)
+    eski.update({k: v for k, v in degerler.items() if v is not None})
+    AYAR_DOSYASI.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(AYAR_DOSYASI.parent, 0o700)
+    fd = os.open(AYAR_DOSYASI, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("# Gao Kaptan ayarları. Paylaşma, git'e koyma. `kaptan.py kurulum` ile güncellenir.\n")
+        for k in sorted(eski):
+            f.write(f"{k}={eski[k]}\n")
+    os.chmod(AYAR_DOSYASI, 0o600)
+
+
+def kurulum() -> None:
+    """Etkileşimli ilk kurulum: kullanıcı adı, gizli parola, giriş testi, varsayılan proje, LLM anahtarı."""
+    import getpass
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise KaptanHata("`kurulum` parolayı gizli sorar; kendi terminalinde çalıştır:\n"
+                         f"  python3 {Path(__file__).resolve()} kurulum")
+    eski = _dosya_oku(AYAR_DOSYASI)
+    print("Gao Kaptan kurulumu. Hesabın yoksa önce https://kaptan.isnet.net.tr adresinde kayıt ol "
+          "ve e-postanı doğrula.\nBilgiler yalnızca bu bilgisayarda, "
+          f"{AYAR_DOSYASI} dosyasında (izin 600) tutulur.\n")
+    k = input(f"Kullanıcı adı veya e-posta [{eski.get('KAPTAN_USERNAME', '')}]: ").strip() or eski.get("KAPTAN_USERNAME", "")
+    p = getpass.getpass("Parola (yazarken görünmez; boş = eskisini koru): ") or eski.get("KAPTAN_PASSWORD", "")
+    if not (k and p):
+        raise KaptanHata("Kullanıcı adı ve parola gerekli.")
+    print("Giriş deneniyor...")
+    s, c = _istek("/auth/login", veri={"email_or_username": k, "password": p})
+    if s == 429:
+        raise KaptanHata("Çok fazla deneme (429). Bir süre bekle; üst üste denemek kilidi uzatır.")
+    if s != 200:
+        raise KaptanHata(f"Giriş başarısız ({s}): {_mesaj(c)}. E-posta doğrulandı mı, parola doğru mu? "
+                         "Parolayı unuttuysan panelden sıfırla.")
+    _token_kaydet(c.get("data", c))
+    _ayar_yaz({"KAPTAN_USERNAME": k, "KAPTAN_PASSWORD": p})
+    print("Giriş tamam, bilgiler kaydedildi.\n")
+
+    ps = projeler()
+    if ps:
+        print("Projelerin:")
+        for i, pr in enumerate(ps, 1):
+            print(f"  {i}. {pr.get('name')}")
+        if len(ps) > 1:
+            sec = input("Varsayılan proje numarası (boş = her seferinde sor): ").strip()
+            if sec.isdigit() and 1 <= int(sec) <= len(ps):
+                _ayar_yaz({"KAPTAN_PROJE": ps[int(sec) - 1]["name"]})
+    else:
+        print("Henüz proje yok; ilk pod'da kişisel proje kullanılır ya da panelden proje oluştur.")
+
+    print("\nLLM (Qwen) kullanacaksan API anahtarı gerekir: Panel → LLM Servisi → Anahtarlar → yeni anahtar.")
+    anahtar = getpass.getpass("LLM API anahtarı (sk-..., boş = atla): ").strip()
+    if anahtar:
+        r = urllib.request.Request(taban() + "/inference/v1/models",
+                                   headers={"Authorization": f"Bearer {anahtar}", "User-Agent": f"kaptan-cli/{SURUM}"})
+        try:
+            urllib.request.urlopen(r, timeout=30)
+            _ayar_yaz({"KAPTAN_API_KEY": anahtar})
+            print("Anahtar çalışıyor, kaydedildi.")
+        except urllib.error.HTTPError as e:
+            print(f"Anahtar reddedildi (HTTP {e.code}); kaydedilmedi.")
+    print("\nHazır. Dene:  python3 kaptan.py doktor   ve   python3 kaptan.py katalog")
+
+
+def doktor() -> int:
+    """Kurulumu adım adım kontrol eder; her satır ✔ / ✘ ve ne yapılacağı."""
+    sorun = 0
+
+    def sat(ok: bool, metin: str, cozum: str = "") -> None:
+        nonlocal sorun
+        sorun += 0 if ok else 1
+        print(f"{'✔' if ok else '✘'} {metin}" + (f"\n    → {cozum}" if not ok and cozum else ""))
+
+    sat(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}", "Python 3.9 veya üstü kur")
+    kaynak = ("ortam değişkeni" if os.environ.get("KAPTAN_USERNAME") else
+              ".env (çalışma klasörü)" if _dosya_oku(Path.cwd() / ".env").get("KAPTAN_USERNAME") else
+              str(AYAR_DOSYASI) if _dosya_oku(AYAR_DOSYASI).get("KAPTAN_USERNAME") else None)
+    sat(bool(kaynak and ayar("KAPTAN_PASSWORD")), f"Giriş bilgisi: {kaynak or 'yok'}",
+        f"Terminalde çalıştır: python3 {Path(__file__).resolve()} kurulum")
+    if AYAR_DOSYASI.exists():
+        izin = AYAR_DOSYASI.stat().st_mode & 0o777
+        sat(izin & 0o077 == 0, f"{AYAR_DOSYASI} izni {oct(izin)[2:]}", f"chmod 600 {AYAR_DOSYASI}")
+    try:
+        s, _ = _istek("/zones", sure=20)
+        sat(s in (200, 401), f"Kaptan'a erişim ({taban()})")
+    except KaptanHata as e:
+        sat(False, f"Kaptan'a erişim: {e}", "İnternet/VPN/proxy ayarını kontrol et")
+        return 1
+    if sorun:
+        return 1
+    try:
+        token()
+        sat(True, "Giriş")
+    except KaptanHata as e:
+        sat(False, f"Giriş: {e}")
+        return 1
+    try:
+        ps = projeler()
+        sat(bool(ps), f"Projeler: {[p.get('name') for p in ps]}", "Panelden bir proje oluştur")
+        if ayar("KAPTAN_PROJE"):
+            proje_id()
+            sat(True, f"Varsayılan proje: {ayar('KAPTAN_PROJE')}")
+        b = veri(istek("/billing/balance"))
+        sat(float(b.get("credit_balance") or 0) > 0, f"Bakiye: {b.get('credit_balance')} ₺",
+            "Bakiye sıfır: yeni pod açılamaz. Panel → Faturalandırma → Ödeme")
+        al_ = [s["sku_code"] for s in katalog() if s.get("sellable")]
+        sat(bool(al_), f"Şu an alınabilir paketler: {al_}", "Hiç stok yok; `bekleme-listesi` kullan ya da sonra dene")
+    except KaptanHata as e:
+        sat(False, str(e))
+    if ayar("KAPTAN_API_KEY"):
+        r = urllib.request.Request(taban() + "/inference/v1/models",
+                                   headers={"Authorization": f"Bearer {ayar('KAPTAN_API_KEY')}", "User-Agent": f"kaptan-cli/{SURUM}"})
+        try:
+            urllib.request.urlopen(r, timeout=30)
+            sat(True, "LLM API anahtarı")
+        except urllib.error.HTTPError as e:
+            sat(False, f"LLM API anahtarı reddedildi (HTTP {e.code})", "Panel → LLM Servisi → Anahtarlar")
+    else:
+        print("· LLM API anahtarı yok (yalnızca `llm` için gerekli)")
+    print("\nHer şey yolunda." if not sorun else f"\n{sorun} sorun var.")
+    return 1 if sorun else 0
+
+
 # ----------------------------------------------------------------- komutlar
 
 def main(argv=None) -> int:
@@ -410,7 +538,10 @@ def main(argv=None) -> int:
             p.add_argument("--proje", help="proje adı veya id (varsayılan KAPTAN_PROJE)")
         return p
 
+    ekle("kurulum", "ilk kurulum: giriş bilgileri (parola gizli sorulur), varsayılan proje, LLM anahtarı")
+    ekle("doktor", "kurulumu ve hesabı kontrol et (giriş, proje, bakiye, stok)")
     ekle("giris", "giriş bilgilerini dene, token'ı önbelleğe al")
+    p = ekle("cikis", "token önbelleğini sil"); p.add_argument("--hepsi", action="store_true", help="kayıtlı giriş bilgilerini de sil")
     ekle("zonlar", "zone listesi")
     p = ekle("katalog", "paketler (SKU): kaynak, saatlik ücret, stok"); p.add_argument("--zone"); p.add_argument("--hepsi", action="store_true", help="tükenenleri de göster")
     p = ekle("bekleme-listesi", "tükenmiş bir SKU için bekleme listesine yazıl"); p.add_argument("sku"); p.add_argument("--zone")
@@ -464,7 +595,16 @@ def main(argv=None) -> int:
     k = a.alt_komut
     pid = lambda: pod_bul(getattr(a, "pod", None), getattr(a, "proje", None))["id"]  # noqa: E731
 
-    if k == "giris":
+    if k == "kurulum":
+        kurulum()
+    elif k == "doktor":
+        return doktor()
+    elif k == "cikis":
+        TOKEN_DOSYASI.unlink(missing_ok=True)
+        if a.hepsi:
+            AYAR_DOSYASI.unlink(missing_ok=True)
+        print("Çıkış yapıldı" + (", kayıtlı bilgiler silindi." if a.hepsi else "."))
+    elif k == "giris":
         token(zorla_giris=True)
         print(f"Giriş tamam. Token önbellekte: {TOKEN_DOSYASI}")
     elif k == "zonlar":
@@ -598,6 +738,10 @@ def _llm(a) -> int:
 
 
 if __name__ == "__main__":
+    for akis in (sys.stdout, sys.stderr):
+        # Windows'ta pipe'a yazarken cp1252 kullanılır; Türkçe karakter ve ✔ çökertmesin.
+        if (getattr(akis, "encoding", "") or "").lower().replace("-", "") != "utf8" and hasattr(akis, "reconfigure"):
+            akis.reconfigure(encoding="utf-8", errors="replace")
     try:
         sys.exit(main())
     except KaptanHata as e:

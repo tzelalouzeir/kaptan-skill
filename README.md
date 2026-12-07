@@ -1,106 +1,151 @@
-# Kaptan Skill: Claude Code ile Gao Kaptan GPU bulutu
+<div align="center">
 
-[Gao Kaptan](https://kaptan.isnet.net.tr) (İşNet) üzerinde pod açmayı, GPU/MIG paketi seçmeyi, uzun eğitim işlerini, dosya aktarımını ve Qwen LLM API'sini Claude Code'a öğreten bir skill. Yanında yalnızca Python standart kütüphanesiyle çalışan bir CLI (`kaptan.py`) gelir.
+# ⚓ Kaptan Skill
 
-Gerçek bir tez projesinde aylarca Kaptan kullanılırken çıkan sorunlar ve çözümleri bu skill'de toplandı. Kullanıcıların en sık takıldığı noktalar:
+**Claude Code ile Gao Kaptan GPU bulutunu konuşarak kullan.**
 
-- **Deploy olmuyor, SKU bulunamıyor.** Kaptan artık yalnızca paket (SKU) ile dağıtım kabul ediyor. Paket listesi uç noktası (`/skus/catalog`) dokümanda yok, dokümandaki pod örneğinde de SKU yok. Skill önce kataloğa bakar ve yalnızca stokta olan paketi seçer.
-- **Paket tükenmiş (`sold_out`).** Alternatif paket önerir ya da bekleme listesine yazar.
-- **Volume sessizce bağlanmıyor.** Proje depolama kotası doluyken pod açılıyor ama `/data` gelmiyor. Araç bunu yakalar ve uyarır.
-- **Uzun iş yarıda kalıyor ya da iki kez çalışıyor.** `exec` en çok 300 sn bekler ve idempotent değildir. Uzun işler arka planda, log'a yazılarak başlatılır.
-- **Login kilidi (429).** Token önbelleğe alınır ve yenilenir; her komutta login yapılmaz.
+[![test](https://github.com/tzelalouzeir/kaptan-skill/actions/workflows/test.yml/badge.svg)](https://github.com/tzelalouzeir/kaptan-skill/actions/workflows/test.yml)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Bağımlılık](https://img.shields.io/badge/bağımlılık-yok-brightgreen)
+![Lisans](https://img.shields.io/badge/lisans-MIT-green)
 
-## Kurulum
+[Başlangıç rehberi](docs/BASLANGIC.md) · [SSS](docs/SSS.md) · [API notları](skills/kaptan/reference/api.md) · [Sorun giderme](skills/kaptan/reference/sorun-giderme.md)
 
-### Yol 1: Claude Code eklentisi (önerilen)
+</div>
 
-Claude Code içinde:
+---
+
+> Kaptan'da alınabilir en küçük GPU paketiyle bir pod aç, internet ve 20 GB kalıcı disk olsun. Bu repoyu oraya kopyala ve `train.py`'yi arka planda başlat. Bitince sonuçları indir.
+
+Bu skill, [Gao Kaptan](https://kaptan.isnet.net.tr) (İşNet) üzerinde böyle bir isteği Claude Code'un baştan sona doğru yapabilmesi için gereken her şeyi içerir: hangi paketin (SKU) şu an alınabilir olduğu, pod'un nasıl açılacağı, saatler süren işin nasıl başlatılıp izleneceği, dosyaların nasıl taşınacağı ve sahada karşılaşılan tuzaklar.
+
+## Neden?
+
+Kaptan'ı API ya da Claude üzerinden kullananların sık takıldığı noktalar:
+
+| Sorun | Bu skill ne yapıyor |
+|---|---|
+| **Deploy olmuyor.** `Serbest kaynak (SKU'suz) dağıtım artık desteklenmiyor` hatası ya da panelde gri Deploy düğmesi | SKU zorunlu, ama paket listesi uç noktası belgelerde yok. Skill önce kataloğa bakar ve yalnızca stoktaki paketi seçer |
+| Paket tükenmiş (`sold_out`) | Alternatif önerir ya da bekleme listesine yazar |
+| Pod açıldı ama `/data` yok | Proje kotası doluyken volume sessizce atlanıyor. Araç bunu yakalar ve uyarır |
+| Uzun iş yarıda kalıyor ya da iki kez çalışıyor | Komut API'si en çok 300 sn bekler ve tekrar gönderilince işi ikinci kez başlatır. Uzun işler arka planda, log'lu başlar |
+| Hesap 429 kilidine düşüyor | Token önbelleğe alınır ve yenilenir; her komutta giriş yapılmaz |
+| Dokümandaki örnekler eski (`tr-ist1` zone, SKU'suz pod) | Bilgiler canlı API'ye karşı test edildi |
+
+## Kurulum: 3 adım
+
+**1. Kaptan hesabı.** https://kaptan.isnet.net.tr adresinde kayıt ol ve e-postanı doğrula. Hoş geldin bakiyesi denemeye yeter.
+
+**2. Skill'i kur.** Claude Code oturumunda:
 
 ```
 /plugin marketplace add tzelalouzeir/kaptan-skill
 /plugin install kaptan@kaptan-skill
 ```
 
-Kurulumdan sonra Claude Code'u yeniden başlat. Güncellemek için: `/plugin marketplace update kaptan-skill`.
+Claude Code'u yeniden başlat. (Eklentisiz kurulum: `git clone` + `sh install.sh`, bkz. [rehber](docs/BASLANGIC.md#b-elle-macos--linux--wsl).)
 
-### Yol 2: Elle kopyalama
-
-```bash
-git clone https://github.com/tzelalouzeir/kaptan-skill.git
-cd kaptan-skill
-sh install.sh            # ~/.claude/skills/kaptan (tüm projeler)
-# ya da kendi projenin klasöründe:
-sh /yol/kaptan-skill/install.sh --proje   # ./.claude/skills/kaptan
-```
-
-`install.sh` skill'i kopyalar ve yoksa `~/.config/kaptan/kaptan.env` şablonunu oluşturur.
-
-### Giriş bilgileri
-
-`~/.config/kaptan/kaptan.env` (izin `600`; parolayı Claude'a sohbette yazma):
+**3. Giriş yap.** Claude Code'da şunu yaz:
 
 ```
-KAPTAN_USERNAME=kullanici_adi_veya_eposta
-KAPTAN_PASSWORD=parolan
-KAPTAN_API_KEY=sk-...      # yalnızca LLM için: Panel → LLM Servisi → Anahtarlar
-KAPTAN_PROJE=              # isteğe bağlı: birden çok projen varsa varsayılan
+/kaptan:kurulum
 ```
 
-Aynı anahtarlar ortam değişkeni olarak ya da çalışma klasöründeki `.env` dosyasında da verilebilir. `.env`'in `.gitignore`'da olduğundan emin ol.
+Claude kontrolü yapar ve ayrı bir terminalde çalıştırman gereken komutu verir. Sihirbaz parolayı ekranda göstermeden sorar, girişi dener ve bilgileri yalnızca bilgisayarındaki `~/.config/kaptan/kaptan.env` dosyasına (izin 600) yazar. **Parolanı Claude'a sohbette yazma.**
 
-Hesabın yoksa: kaptan.isnet.net.tr'de kayıt ol, e-postanı doğrula. Hoş geldin bakiyesi ilk denemeler için yeter. Bakiye yüklemek için firma/KYB bilgisi istenir.
+```
+$ kaptan kurulum
+Kullanıcı adı veya e-posta []: ali@ornek.com
+Parola (yazarken görünmez; boş = eskisini koru):
+Giriş deneniyor...
+Giriş tamam, bilgiler kaydedildi.
+```
+
+Sonra `kaptan doktor` her şeyi ✔/✘ olarak kontrol eder. Ayrıntılı adımlar ve Windows komutları: **[docs/BASLANGIC.md](docs/BASLANGIC.md)**.
 
 ## Kullanım
 
-Claude Code'a doğal dille söyle:
+Claude Code'a doğal dille söyle; skill kendiliğinden devreye girer:
 
-> Kaptan'da 1g.18gb MIG'li bir pod aç, internet ve 20 GB kalıcı disk olsun, içine bu repoyu kopyalayıp `train.py`'yi arka planda başlat.
+- *"Kaptan'da şu an hangi paketler alınabilir, saatlik ne kadar?"*
+- *"egitim pod'undaki iş bitti mi, son 50 satır logu göster."*
+- *"Sonuç klasörünü sıkıştırıp bilgisayarıma indir, sonra pod'u uyut."*
+- *"8000 portundaki uygulamayı dışarıya aç."*
+- *"Kaptan'daki Qwen'e bu metni özetlet."*
 
-> Kaptan'daki egitim pod'unda iş bitti mi, son logları göster.
+Slash komutları: `/kaptan:kurulum` (giriş ve kontrol), `/kaptan:durum` (açık pod'lar, harcama, stok).
 
-> Kaptan'da hangi paketler şu an alınabilir, saatlik ne kadar?
+### Komut satırı
 
-Skill kendiliğinden devreye girer. İstersen `/kaptan` ile de çağırabilirsin.
-
-CLI'ı doğrudan da kullanabilirsin (`K = python3 ~/.claude/skills/kaptan/scripts/kaptan.py`):
+Skill'in kullandığı `kaptan.py`'yi doğrudan da kullanabilirsin (elle kurulumda kısayolu `kaptan`):
 
 ```bash
-K giris
-K katalog
-K pod-ac --ad egitim --sku h200-1g18 --imaj pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime --acik-tut --internet --volume 20
-K gonder --pod egitim proje.tgz /data/proje.tgz
-K calistir --pod egitim "cd /data && tar xzf proje.tgz && nvidia-smi -L"
-K arkaplan --pod egitim train "cd /data/proje && pip install -r requirements.txt && python train.py"
-K izle --pod egitim train
-K al --pod egitim /data/proje/sonuc.tgz sonuc.tgz
-K uyut --pod egitim        # faturalama durur, volume kalır
-K sil --pod egitim --evet  # volume kalır; --volume-de ile o da silinir
+kaptan katalog
+kaptan pod-ac --ad egitim --sku h200-1g18 --imaj pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime \
+              --acik-tut --internet --volume 20
+kaptan gonder --pod egitim proje.tgz /data/proje.tgz
+kaptan arkaplan --pod egitim train "cd /data && tar xzf proje.tgz && python train.py"
+kaptan izle --pod egitim train
+kaptan al --pod egitim /data/sonuc.tgz sonuc.tgz
+kaptan uyut --pod egitim
 ```
 
-Tüm komutlar: `K --help`, `K pod-ac --help`.
+<details>
+<summary>Tüm komutlar</summary>
 
-## İçerik
+| Komut | Ne yapar |
+|---|---|
+| `kurulum` | Giriş bilgileri sihirbazı (parola gizli) |
+| `doktor` | Python, bilgiler, erişim, giriş, proje, bakiye, stok kontrolü |
+| `giris` / `cikis [--hepsi]` | Token'ı yenile / sil |
+| `katalog [--hepsi]` | Paketler: vCPU, RAM, disk, MIG, ₺/saat, stok |
+| `bekleme-listesi SKU` | Tükenmiş paket için sıraya gir |
+| `projeler`, `proje-ac AD` | Projeler |
+| `bakiye`, `zonlar` | Bakiye ve saatlik harcama; zone listesi |
+| `podlar`, `durum` | Pod listesi; tek pod'un durumu |
+| `pod-ac` | Yeni pod (SKU ve stok kontrolü, volume doğrulaması, `--kuru` ile deneme) |
+| `calistir "komut" [--sure N]` | Kısa komut (en çok 300 sn), çıkış kodunu döndürür |
+| `arkaplan ISIM "komut"` / `izle ISIM` | Saatler süren işi başlat / log sonu ve bitip bitmediği |
+| `gonder` / `al` | Dosya yükle / indir (boyut doğrulamalı) |
+| `loglar`, `olaylar` | Konteyner logları; Kubernetes olayları |
+| `baslat`, `durdur`, `yeniden-baslat`, `uyut`, `uyandir` | Yaşam döngüsü |
+| `dis-erisim PORT`, `erisim` | Relay ile dışarı aç; erişim URL'sini 600 izinli dosyaya yaz |
+| `sil --evet [--volume-de]` | Pod'u (ve istenirse volume'ü) sil |
+| `volumeler`, `volume-ac`, `volume-sil` | Kalıcı diskler |
+| `llm "metin"`, `modeller` | OpenAI uyumlu Qwen çağrısı |
 
-```
-skills/kaptan/
-  SKILL.md                    Claude'un okuduğu ana rehber: akış, kurallar, hata tablosu
-  scripts/kaptan.py           CLI (Python 3.9+, bağımlılık yok)
-  reference/api.md            Canlı API'ye karşı doğrulanmış uç noktalar ve istek gövdeleri
-  reference/sorun-giderme.md  Belirti → sebep → çözüm
-.claude-plugin/               Claude Code eklenti ve marketplace bildirimleri
-install.sh                    Elle kurulum
-```
+</details>
 
 ## Güvenlik
 
-- Araç, API cevaplarındaki token ve parola alanlarını maskeler; pod kayıtlarının tamamını hiçbir zaman yazdırmaz.
-- Token önbelleği `~/.cache/kaptan/token.json` (600). Relay erişim URL'leri `~/.config/kaptan/erisim-<pod>.url` (600) dosyasına yazılır, ekrana basılmaz.
-- Skill, silme, uyutma ve pahalı GPU paketi açma gibi işlemlerden önce Claude'un sana sormasını ister.
+- Parola yalnızca kendi terminalindeki sihirbaza girilir. Skill, Claude'a parolayı sohbette istememesini söyler.
+- Bilgiler, token önbelleği ve erişim URL'leri yalnızca senin okuyabileceğin dosyalarda (600) tutulur ve yalnızca kaptan.isnet.net.tr'ye gönderilir.
+- API cevaplarındaki token ve parola alanları ekrana basılmadan maskelenir.
+- Silme, uyutma ve pahalı GPU paketi açma gibi işlemlerden önce Claude onay ister.
+
+## Proje yapısı
+
+```
+skills/kaptan/
+  SKILL.md                    Claude'un okuduğu rehber: akış, kurallar, hata tablosu
+  scripts/kaptan.py           CLI (Python 3.9+, bağımlılık yok)
+  reference/api.md            Canlı API'ye karşı doğrulanmış uç noktalar ve gövdeler
+  reference/sorun-giderme.md  Belirti → sebep → çözüm
+commands/                     /kaptan:kurulum, /kaptan:durum
+docs/                         Başlangıç rehberi ve SSS
+tests/                        Çevrimdışı testler (API taklit edilir)
+.claude-plugin/               Claude Code eklenti ve marketplace bildirimleri
+install.sh                    Eklentisiz kurulum + `kaptan` kısayolu
+```
+
+## Katkı
+
+Hata ya da eski bilgi bulursan [issue aç](https://github.com/tzelalouzeir/kaptan-skill/issues/new/choose); Kaptan hata mesajındaki `ref` kodunu ekle, parola/token ekleme. Testler: `python3 -m unittest discover -s tests -v`.
 
 ## Uyarı
 
-Bu proje topluluk tarafından hazırlanmıştır; İşNet'in resmî ürünü değildir. Kaptan API'si değişebilir. Bilgiler Aralık 2026'da canlı API'ye karşı doğrulandı (platform v0.92). Çelişki görürsen issue aç; resmî doküman: https://kptndocs.isnet.net.tr/docs.
+Topluluk projesidir; İşNet'in resmî ürünü değildir. Kaptan API'si değişebilir. Bilgiler Aralık 2026'da canlı API'ye karşı doğrulandı (platform v0.92). Resmî doküman: https://kptndocs.isnet.net.tr/docs.
 
 ## Lisans
 
-MIT
+[MIT](LICENSE)
