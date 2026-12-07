@@ -1,13 +1,17 @@
 name: test
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS çıkarıldı: GitHub'ın macOS runner kapasitesi yetersiz, işler kuyrukta iptal ediliyor.
+        # Kod yalnızca standart kütüphane kullanıyor; POSIX davranışı Ubuntu'da test ediliyor.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.9", "3.12"]
         exclude:
           # Ubuntu 26.04 imajında Python 3.9 yok; 3.9 macOS ve Windows'ta test edilir.
@@ -17,6 +21,7 @@ jobs:
           - os: ubuntu-latest
             python: "3.10"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
