@@ -30,6 +30,10 @@ Kaptan'ı API ya da Claude üzerinden kullananların sık takıldığı noktalar
 | Pod açıldı ama `/data` yok | Proje kotası doluyken volume sessizce atlanıyor. Araç bunu yakalar ve uyarır |
 | Uzun iş yarıda kalıyor ya da iki kez çalışıyor | Komut API'si en çok 300 sn bekler ve tekrar gönderilince işi ikinci kez başlatır. Uzun işler arka planda, log'lu başlar |
 | Hesap 429 kilidine düşüyor | Token önbelleğe alınır ve yenilenir; her komutta giriş yapılmaz |
+| Arayüz dışarıdan açılmıyor, giriş sonrası "siteye ulaşılamıyor", sekmede başka pod'un uygulaması | Relay'in nasıl çalıştığı canlı testle belgelendi (çerez, base URL); Claude önce sorunun hangi katmanda olduğunu kanıtlar, nginx/ek pod gibi geçici çözümlere atlamaz |
+| Elinde `docker run`, `docker-compose.yml` ya da Kubernetes YAML var | Her konteyneri pod'a çevirme tablosu; pod'lar `<ad>-svc:<port>` ile konuşur |
+| Panel kataloğundaki şablon ne istiyor, çalışıyor mu? | 65 şablonun tanımı ve test sonucu; `sablon-ac` paneldekiyle aynı isteği atar |
+| GPU pod'u açık unutuldu | Pod açarken bakiye uyarısı, iş bitince otomatik uyutma, oturum başında hatırlatma |
 | Dokümandaki örnekler eski (`tr-ist1` zone, SKU'suz pod) | Bilgiler canlı API'ye karşı test edildi |
 
 ## Kurulum: 3 adım
@@ -72,6 +76,9 @@ Claude Code'a doğal dille söyle; skill kendiliğinden devreye girer:
 - *"Sonuç klasörünü sıkıştırıp bilgisayarıma indir, sonra pod'u uyut."*
 - *"8000 portundaki uygulamayı dışarıya aç."*
 - *"Kaptan'daki Qwen'e bu metni özetlet."*
+- *"Şu docker-compose.yml'ı Kaptan'da ayağa kaldır."*
+- *"LiteLLM arayüzü açılıyor ama girişten sonra siteye ulaşılamıyor, neden?"*
+- *"Eğitim bitince pod'u uyut."*
 
 Slash komutları: `/kaptan:kurulum` (giriş ve kontrol), `/kaptan:durum` (açık pod'lar, harcama, stok).
 
@@ -85,9 +92,11 @@ kaptan pod-ac --ad egitim --sku h200-1g18 --imaj pytorch/pytorch:2.5.1-cuda12.4-
               --acik-tut --internet --volume 20
 kaptan gonder --pod egitim proje.tgz /data/proje.tgz
 kaptan arkaplan --pod egitim train "cd /data && tar xzf proje.tgz && python train.py"
-kaptan izle --pod egitim train
+kaptan izle --pod egitim train --bitince-uyut   # bitince pod'u uyutur, ücret durur
 kaptan al --pod egitim /data/sonuc.tgz sonuc.tgz
-kaptan uyut --pod egitim
+
+kaptan sablonlar --ara jupyter                    # panel şablonları ve test sonuçları
+kaptan sablon-ac jupyter --ad defter
 ```
 
 <details>
@@ -101,11 +110,13 @@ kaptan uyut --pod egitim
 | `katalog [--hepsi]` | Paketler: vCPU, RAM, disk, MIG, USD/saat, stok |
 | `bekleme-listesi SKU` | Tükenmiş paket için sıraya gir |
 | `projeler`, `proje-ac AD` | Projeler |
-| `bakiye`, `zonlar` | Bakiye ve saatlik harcama; zone listesi |
+| `bakiye`, `zonlar` | Bakiye, saatlik harcama, kaç saat yeteceği; zone listesi |
+| `hatirlat` | Çalışan pod'lar ve harcama, tek satır (oturum başı hook'u) |
 | `podlar`, `durum` | Pod listesi; tek pod'un durumu |
-| `pod-ac` | Yeni pod (SKU ve stok kontrolü, volume doğrulaması, `--kuru` ile deneme) |
+| `pod-ac` | Yeni pod (SKU ve stok kontrolü, bakiye uyarısı, volume doğrulaması, `--arg`, `--kuru` ile deneme) |
+| `sablonlar [--ara X] [--goster SLUG]`, `sablon-ac SLUG --ad X` | Panel şablonları ve test sonuçları; şablondan pod |
 | `calistir "komut" [--sure N]` | Kısa komut (en çok 300 sn), çıkış kodunu döndürür |
-| `arkaplan ISIM "komut"` / `izle ISIM` | Saatler süren işi başlat / log sonu ve bitip bitmediği |
+| `arkaplan ISIM "komut"` / `izle ISIM [--bitince-uyut]` | Saatler süren işi başlat / log sonu, bitip bitmediği; bitince uyut |
 | `gonder` / `al` | Dosya yükle / indir (boyut doğrulamalı) |
 | `loglar`, `olaylar` | Konteyner logları; Kubernetes olayları |
 | `baslat`, `durdur`, `yeniden-baslat`, `uyut`, `uyandir` | Yaşam döngüsü |
@@ -129,9 +140,12 @@ kaptan uyut --pod egitim
 skills/kaptan/
   SKILL.md                    Claude'un okuduğu rehber: akış, kurallar, hata tablosu
   scripts/kaptan.py           CLI (Python 3.9+, bağımlılık yok)
-  reference/api.md            Canlı API'ye karşı doğrulanmış uç noktalar ve gövdeler
-  reference/sorun-giderme.md  Belirti → sebep → çözüm
+  reference/api.md            Canlı API'ye karşı doğrulanmış uç noktalar, relay, pod'lar arası ağ
+  reference/donusturme.md     docker run / compose / Kubernetes YAML → Kaptan
+  reference/sablonlar.json    Panel şablonları + canlı test sonuçları
+  reference/sorun-giderme.md  Belirti → sebep → çözüm (arayüz teşhis sırası dahil)
 commands/                     /kaptan:kurulum, /kaptan:durum
+hooks/hooks.json              Oturum başı hatırlatması (çalışan pod ve harcama)
 docs/                         Başlangıç rehberi ve SSS
 tests/                        Çevrimdışı testler (API taklit edilir)
 .claude-plugin/               Claude Code eklenti ve marketplace bildirimleri

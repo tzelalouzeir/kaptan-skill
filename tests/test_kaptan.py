@@ -194,6 +194,175 @@ class AyarTest(Temel):
                 K.kurulum()
 
 
+class ParaKorumaTest(Temel):
+    BITTI = {("GET", "/pods/x1"): (200, {"data": {"id": "x1", "phase": "Running", "status": "running"}}),
+             ("POST", "/pods/x1/exec"): (200, {"data": {"stdout": "epoch 9\nKAPTAN_BITTI_0\n", "exit_code": 0}}),
+             ("POST", "/pods/x1/sleep"): (200, {"data": {}})}
+
+    def test_dusuk_bakiyede_pod_ac_uyarir(self):
+        api = SahteAPI({("GET", "/billing/balance"): (200, {"data": {"credit_balance": 0.05, "estimated_hourly_cost": 0}})})
+        _, out, _, _ = self.calistir("pod-ac", "--proje", "deneme", "--ad", "yeni", "--sku", "cpu.std-1",
+                                     "--imaj", "python:3.11-slim", "--bekleme", "0", api=api)
+        d = json.loads(out)
+        self.assertIn("UYARI_BAKIYE", d)
+        self.assertLess(d["bakiye_kac_saat_yeter"], 24)
+
+    def test_yeterli_bakiyede_uyari_yok(self):
+        api = SahteAPI({("GET", "/billing/balance"): (200, {"data": {"credit_balance": 50, "estimated_hourly_cost": 0.1}})})
+        _, out, _, _ = self.calistir("pod-ac", "--proje", "deneme", "--ad", "yeni", "--sku", "cpu.std-1",
+                                     "--imaj", "python:3.11-slim", "--bekleme", "0", "--kuru", api=api)
+        d = json.loads(out)
+        self.assertNotIn("UYARI_BAKIYE", d)
+        self.assertGreater(d["bakiye_kac_saat_yeter"], 24)
+
+    def test_bakiye_kac_saat_yeter(self):
+        api = SahteAPI({("GET", "/billing/balance"): (200, {"data": {"credit_balance": 12, "estimated_hourly_cost": 1.5}})})
+        _, out, _, _ = self.calistir("bakiye", api=api)
+        self.assertEqual(json.loads(out)["kac_saat_yeter"], 8.0)
+
+    def test_bitince_uyut(self):
+        api = SahteAPI(self.BITTI)
+        kod, out, _, api = self.calistir("izle", "--proje", "deneme", "--pod", "eski", "is", "--bitince-uyut", api=api)
+        self.assertEqual(kod, 0)
+        self.assertTrue(json.loads(out)["uyutuldu"])
+        self.assertIn(("POST", "/pods/x1/sleep", {}), api.istekler)
+
+    def test_pod_durunca_bekleme_biter_uyutmaz(self):
+        api = SahteAPI({**self.BITTI, ("GET", "/pods/x1"): (200, {"data": {"id": "x1", "phase": "Pending", "status": "sleeping"}})})
+        kod, _, err, api = self.calistir("izle", "--proje", "deneme", "--pod", "eski", "is", "--bitince-uyut", api=api)
+        self.assertEqual(kod, 2)
+        self.assertIn("çalışmıyor", err)
+        self.assertNotIn("/pods/x1/sleep", [y for _, y, _ in api.istekler])
+
+
+class HatirlatTest(Temel):
+    def setUp(self):
+        super().setUp()
+        self.tok = mock.patch.object(K, "TOKEN_DOSYASI", Path(self.tmp.name) / "t.json")
+        self.tok.start()
+
+    def tearDown(self):
+        self.tok.stop()
+        super().tearDown()
+
+    def api(self, durum="running"):
+        return SahteAPI({("GET", "/pods?tenant_id=p1"): (200, {"data": [
+            {"name": "egitim", "status": durum, "sku_code": "h200-1g18", "hourly_cost": 1.1918}]}),
+            ("GET", "/billing/balance"): (200, {"data": {"credit_balance": 40}})})
+
+    def test_token_yoksa_sessiz_ve_giris_yapmaz(self):
+        with mock.patch.dict(os.environ, {"KAPTAN_USERNAME": "u", "KAPTAN_PASSWORD": "p"}):
+            kod, out, _, api = self.calistir("hatirlat", api=self.api())
+        self.assertEqual((kod, out), (0, ""))
+        self.assertEqual(api.istekler, [])
+
+    def test_calisan_pod_ve_harcama(self):
+        K._token_kaydet({"access_token": "abc", "expires_in": 900})
+        kod, out, _, api = self.calistir("hatirlat", api=self.api())
+        self.assertEqual(kod, 0)
+        self.assertIn("egitim", out)
+        self.assertIn("$1.19/saat", out)
+        self.assertIn("34 saat", out)
+        self.assertNotIn("/auth/login", [y for _, y, _ in api.istekler])
+
+    def test_uyuyan_pod_icin_sessiz(self):
+        K._token_kaydet({"access_token": "abc", "expires_in": 900})
+        _, out, _, _ = self.calistir("hatirlat", api=self.api("sleeping"))
+        self.assertEqual(out, "")
+
+    def test_kapatilabilir(self):
+        K._token_kaydet({"access_token": "abc", "expires_in": 900})
+        with mock.patch.dict(os.environ, {"KAPTAN_HATIRLATMA": "0"}):
+            _, out, _, api = self.calistir("hatirlat", api=self.api())
+        self.assertEqual((out, api.istekler), ("", []))
+
+    def test_ag_hatasinda_sessiz(self):
+        K._token_kaydet({"access_token": "abc", "expires_in": 900})
+        def patla(*a, **k):
+            raise K.KaptanHata("ağ yok")
+        _, out, _, _ = self.calistir("hatirlat", api=patla)
+        self.assertEqual(out, "")
+
+    def test_hook_dosyasi_hatirlat_cagirir(self):
+        h = json.loads((Path(__file__).resolve().parents[1] / "hooks" / "hooks.json").read_text())
+        komut = h["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        self.assertIn("kaptan.py", komut)
+        self.assertIn("hatirlat", komut)
+
+
+SABLONLAR = {"sablonlar": [
+    {"slug": "postgres", "ad": "PostgreSQL", "kategori": "Database", "image": "postgres:15",
+     "test": {"durum": "CALISTI", "hazir_sn": 30},
+     "config": {"cpu_cores": 1, "memory_gb": 1, "volume_storage_gb": 20, "volume_mount_path": "/var/lib/postgresql/data",
+                "gpu_type": "none", "environment": {"POSTGRES_PASSWORD": "{{generate.password}}", "POSTGRES_DB": "mydb",
+                                                    "HF_TOKEN": ""},
+                "ports": [{"name": "postgres", "containerPort": 5432, "protocol": "TCP"}]}},
+    {"slug": "bozuk", "ad": "Bozuk", "kategori": "Custom", "image": "x", "test": {"durum": "CALISMADI"}, "notlar": ["imaj yok"],
+     "config": {"gpu_type": "none"}},
+    {"slug": "vllm-mig", "ad": "vLLM", "kategori": "AI/ML", "image": "vllm/vllm-openai:v0.28.0", "test": {"durum": "CALISTI"},
+     "config": {"gpu_type": "mig", "mig_profile": "1g.18gb", "memory_gb": 16}},
+]}
+
+
+class SablonTest(Temel):
+    def setUp(self):
+        super().setUp()
+        f = Path(self.tmp.name) / "sablonlar.json"
+        f.write_text(json.dumps(SABLONLAR))
+        self.y = mock.patch.object(K, "SABLON_DOSYASI", f)
+        self.y.start()
+
+    def tearDown(self):
+        self.y.stop()
+        super().tearDown()
+
+    def test_liste_ve_arama(self):
+        _, out, _, _ = self.calistir("sablonlar")
+        self.assertIn("postgres", out)
+        self.assertIn("ÇALIŞMADI", out)
+        _, out, _, _ = self.calistir("sablonlar", "--ara", "vllm")
+        self.assertIn("vllm-mig", out)
+        self.assertNotIn("postgres", out)
+        _, out, _, _ = self.calistir("sablonlar", "--goster", "postgres")
+        self.assertEqual(json.loads(out)["config"]["ports"][0]["containerPort"], 5432)
+
+    def test_govde_panel_gibi_ve_sir_basilmaz(self):
+        kod, out, _, api = self.calistir("sablon-ac", "postgres", "--proje", "deneme", "--ad", "veri", "--bekleme", "0")
+        self.assertEqual(kod, 0)
+        g = next(v for y, yol, v in api.istekler if (y, yol) == ("POST", "/pods"))
+        self.assertEqual(g["sku_code"], "cpu.std-1")
+        self.assertEqual(g["image"], "postgres:15")
+        self.assertEqual(g["storage"]["mount_path"], "/var/lib/postgresql/data")
+        self.assertEqual(len(g["env"]["POSTGRES_PASSWORD"]), 24)
+        self.assertNotIn("{{", json.dumps(g))
+        self.assertTrue(g["allow_internet_egress"])
+        self.assertNotIn(g["env"]["POSTGRES_PASSWORD"], out)
+        d = json.loads(out)
+        self.assertEqual(d["bos_env"], ["HF_TOKEN"])
+        sir = Path(self.tmp.name) / "sablon-veri.env"
+        self.assertIn("POSTGRES_PASSWORD=" + g["env"]["POSTGRES_PASSWORD"], sir.read_text())
+        self.assertEqual(sir.stat().st_mode & 0o777, 0o600)
+
+    def test_calismayan_sablon_reddedilir(self):
+        kod, _, err, _ = self.calistir("sablon-ac", "bozuk", "--proje", "deneme", "--ad", "deneme1")
+        self.assertEqual(kod, 2)
+        self.assertIn("çalışmadı", err)
+        self.assertIn("imaj yok", err)
+
+    def test_gpu_stok_yoksa_reddeder(self):
+        kod, _, err, api = self.calistir("sablon-ac", "vllm-mig", "--proje", "deneme", "--ad", "llm1")
+        self.assertEqual(kod, 2)
+        self.assertIn("alınabilir uygun paket yok", err)
+        self.assertNotIn(("POST", "/pods"), [(y, yol) for y, yol, _ in api.istekler])
+
+    def test_gercek_sablon_dosyasi_gecerli(self):
+        f = Path(__file__).resolve().parents[1] / "skills" / "kaptan" / "reference" / "sablonlar.json"
+        ts = json.loads(f.read_text(encoding="utf-8"))["sablonlar"]
+        self.assertGreater(len(ts), 30)
+        for t in ts:
+            self.assertTrue({"slug", "image", "config", "test"} <= set(t), t.get("slug"))
+
+
 class GirisTest(unittest.TestCase):
     def test_429_tekrar_denenmez(self):
         with tempfile.TemporaryDirectory() as d, \

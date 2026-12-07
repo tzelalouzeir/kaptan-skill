@@ -14,6 +14,7 @@ Sırları ve API cevaplarındaki erişim token'larını ekrana yazmaz.
     python3 kaptan.py calistir "nvidia-smi -L"      # en çok 300 sn
     python3 kaptan.py arkaplan egitim "python train.py"   # saatler sürebilir, log'a yazar
     python3 kaptan.py izle egitim                   # log sonu + bitti mi
+    python3 kaptan.py izle egitim --bitince-uyut    # bitene kadar takip et, sonra pod'u uyut
     python3 kaptan.py gonder yerel.tgz /data/yerel.tgz
     python3 kaptan.py al /data/sonuc.tgz sonuc.tgz
     python3 kaptan.py llm "Merhaba"                 # OpenAI uyumlu Qwen çağrısı
@@ -37,7 +38,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SURUM = "1.1.1"
+SURUM = "1.2.0"
 AYAR_DOSYASI = Path.home() / ".config" / "kaptan" / "kaptan.env"
 TOKEN_DOSYASI = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kaptan" / "token.json"
 PARCA = 100_000          # gonder: exec başına base64 karakteri (tek argüman sınırı ~128 KB)
@@ -293,6 +294,35 @@ def izle(isim: str, pod_id: str, satir: int = 40) -> dict:
     return {"bitti": bool(m), "cikis_kodu": int(m.group(1)) if m else None, "log": out}
 
 
+def izle_bekle(isim: str, pod_id: str, aralik: int = 120, en_cok_saat: float = 72,
+               bitince_uyut: bool = False) -> dict:
+    """İş bitene kadar bilgisayardan takip eder; istenirse bitince pod'u uyutur (ücret durur)."""
+    aralik = max(30, int(aralik))
+    bitis = time.time() + en_cok_saat * 3600
+    son = ""
+    while True:
+        p = veri(istek(f"/pods/{pod_id}"))
+        if p.get("phase") != "Running" or p.get("status") not in (None, "running"):
+            raise KaptanHata(f"Pod artık çalışmıyor (status={p.get('status')}, phase={p.get('phase')}); iş yarıda kalmış olabilir. "
+                             "`durum`, `olaylar`, `loglar` ile bak.")
+        r = izle(isim, pod_id, 5)
+        satir = next((x for x in reversed(r["log"].strip().splitlines()) if x.strip()), "")
+        if satir != son:
+            print(f"[{time.strftime('%H:%M')}] {satir[-160:]}", file=sys.stderr, flush=True)
+            son = satir
+        if r["bitti"]:
+            break
+        if time.time() > bitis:
+            raise KaptanHata(f"{en_cok_saat} saat doldu, iş hâlâ sürüyor; pod açık bırakıldı.")
+        time.sleep(aralik)
+    sonuc = {"bitti": True, "cikis_kodu": r["cikis_kodu"]}
+    if bitince_uyut:
+        veri(istek(f"/pods/{pod_id}/sleep", {}, "POST"))
+        sonuc["uyutuldu"] = True
+        sonuc["not"] = "Ücret durdu. Konteyner diski silindi; volume (/data) duruyor."
+    return sonuc
+
+
 def gonder(yerel: str, uzak: str, pod_id: str) -> int:
     veri_b = Path(yerel).read_bytes()
     b = base64.b64encode(veri_b).decode()
@@ -327,6 +357,31 @@ def al(uzak: str, yerel: str, pod_id: str) -> int:
 
 # ----------------------------------------------------------------- pod açma
 
+def bakiye_durumu(ek_saatlik: float = 0.0) -> dict:
+    """Bakiye, saatlik harcama ve bakiyenin kaç saat yeteceği (ek_saatlik: açılacak pod'un ücreti)."""
+    d = veri(istek("/billing/balance"))
+    bakiye = float(d.get("credit_balance") or 0)
+    saatlik = float(d.get("estimated_hourly_cost") or 0) + float(ek_saatlik or 0)
+    return {"bakiye_usd": d.get("credit_balance"), "saatlik_harcama_usd": round(saatlik, 4),
+            "kac_saat_yeter": round(bakiye / saatlik, 1) if saatlik > 0 else None,
+            "dusuk_bakiye": d.get("is_low_balance"), "aktif_pod": d.get("active_sessions")}
+
+
+BAKIYE_UYARI_SAAT = 24
+
+
+def _bakiye_uyarisi(fiyat: float) -> dict:
+    try:
+        b = bakiye_durumu(fiyat)
+    except KaptanHata:
+        return {}
+    o = {"bakiye_usd": b["bakiye_usd"], "bakiye_kac_saat_yeter": b["kac_saat_yeter"]}
+    if b["kac_saat_yeter"] is not None and b["kac_saat_yeter"] < BAKIYE_UYARI_SAAT:
+        o["UYARI_BAKIYE"] = (f"Bu pod'la birlikte saatte ${b['saatlik_harcama_usd']} harcanacak; bakiye yaklaşık "
+                             f"{b['kac_saat_yeter']} saat yeter. Bakiye bitince pod'lar askıya alınır. Kullanıcıya söyle.")
+    return o
+
+
 def pod_ac(a) -> dict:
     if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{1,40}[a-z0-9])", a.ad):
         raise KaptanHata("Pod adı 3-42 karakter, küçük harf/rakam/tire olmalı, tireyle başlayıp bitmemeli.")
@@ -350,6 +405,8 @@ def pod_ac(a) -> dict:
         g["command"] = ["sh", "-c", a.komut]
     elif a.acik_tut:
         g["command"] = ["sh", "-c", "sleep infinity"]
+    if a.arg:
+        g["args"] = a.arg
     if a.internet:
         g["allow_internet_egress"] = True
     if a.env:
@@ -368,14 +425,21 @@ def pod_ac(a) -> dict:
             g["expose_ingress"] = True
 
     if a.kuru:
-        return {"kuru_calisma": True, "govde": g, "saatlik_ucret_usd": sec.get("hourly_price")}
+        return {"kuru_calisma": True, "govde": g, "saatlik_ucret_usd": sec.get("hourly_price"),
+                **_bakiye_uyarisi(sec.get("hourly_price") or 0)}
+    uyari = _bakiye_uyarisi(sec.get("hourly_price") or 0)
 
+    return _olustur(g, sec, a.bekleme, bool(a.volume or a.volume_id), a.mount, uyari)
+
+
+def _olustur(g: dict, sec: dict, bekleme: int, volume_var: bool, mount: str, uyari: dict) -> dict:
+    """POST /pods, Running'i bekle, volume'ün gerçekten bağlandığını doğrula."""
     d = veri(istek("/pods", g, "POST", sure=180, tekrar=False))
     pid = d.get("id")
-    sonuc = {"id": pid, "name": d.get("name"), "status": d.get("status"), "zone_id": z,
-             "sku_code": a.sku, "saatlik_ucret_usd": sec.get("hourly_price")}
-    if a.bekleme and pid:
-        bitis = time.time() + a.bekleme
+    sonuc = {"id": pid, "name": d.get("name"), "status": d.get("status"), "zone_id": g.get("zone_id"),
+             "sku_code": g.get("sku_code"), "saatlik_ucret_usd": sec.get("hourly_price"), **uyari}
+    if bekleme and pid:
+        bitis = time.time() + bekleme
         while time.time() < bitis:
             p = veri(istek(f"/pods/{pid}"))
             sonuc.update(status=p.get("status"), phase=p.get("phase"))
@@ -387,14 +451,143 @@ def pod_ac(a) -> dict:
             time.sleep(5)
         else:
             sonuc["uyari"] = "Bekleme süresi doldu; `olaylar` ve `loglar` ile bak."
-    if (a.volume or a.volume_id) and pid:
+    if volume_var and pid:
         # Proje depolama kotası doluysa API pod'u açar ama volume'ü SESSİZCE atlar.
         p = veri(istek(f"/pods/{pid}"))
         sonuc["pvc_id"] = p.get("pvc_id")
         if not p.get("pvc_id"):
-            sonuc["UYARI_VOLUME_YOK"] = (f"Pod açıldı ama {a.mount} bağlanmadı; büyük olasılıkla proje depolama kotası dolu. "
+            sonuc["UYARI_VOLUME_YOK"] = (f"Pod açıldı ama {mount} bağlanmadı; büyük olasılıkla proje depolama kotası dolu. "
                                          "`volumeler` ile kullanılmayanları gör, kullanıcıya sor; sonra bu pod'u silip yeniden aç.")
     return sonuc
+
+
+# ----------------------------------------------------------------- panel şablonları
+
+SABLON_DOSYASI = Path(__file__).resolve().parent.parent / "reference" / "sablonlar.json"
+_HARF = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
+
+def sablonlar() -> list[dict]:
+    return json.loads(SABLON_DOSYASI.read_text(encoding="utf-8"))["sablonlar"]
+
+
+def _uret(deger: str) -> str:
+    """Panelin {{generate.password}}, {{generate.hex:N}}, {{generate.uuid}} yer tutucularını doldurur."""
+    import secrets
+    import uuid
+
+    def r(m):
+        if m.group(1) == "password":
+            return "".join(secrets.choice(_HARF) for _ in range(24))
+        if m.group(1) == "uuid":
+            return str(uuid.uuid4())
+        n = max(16, int(m.group(2) or 0))
+        return secrets.token_hex((n + 1) // 2)[:n]
+    return re.sub(r"\{\{generate\.(password|uuid|hex)(?::(\d+))?\}\}", r, deger)
+
+
+def sablon_sku(c: dict, skular: list[dict]) -> str | None:
+    """Şablonun kaynak isteğine yeten, şu an alınabilir en ucuz paket."""
+    gpu = c.get("gpu_type") or "none"
+    uygun = []
+    for s in skular:
+        sh = s.get("shape") or {}
+        if not s.get("sellable"):
+            continue
+        if gpu == "none" and s.get("family") != "cpu":
+            continue
+        if gpu != "none" and not (sh.get("gpu_count") or sh.get("mig_profile")):
+            continue
+        if gpu == "mig" and c.get("mig_profile"):
+            istenen = int(re.search(r"(\d+)gb", c["mig_profile"]).group(1)) if re.search(r"(\d+)gb", c["mig_profile"]) else 0
+            var = re.search(r"(\d+)gb", str(sh.get("mig_profile") or ""))
+            if sh.get("mig_profile") and var and int(var.group(1)) < istenen:
+                continue
+        if (sh.get("memory_gib") or 0) < (c.get("memory_gb") or 0) and gpu == "none" and s.get("family") == "cpu":
+            # CPU paketleri küçük: RAM'i yetmeyen paket yalnızca başka seçenek yoksa
+            uygun.append((1, -(sh.get("memory_gib") or 0), s.get("hourly_price") or 0, s["sku_code"]))
+            continue
+        uygun.append((0, 0, s.get("hourly_price") or 0, s["sku_code"]))
+    return min(uygun)[3] if uygun else None
+
+
+def sablon_ac(a) -> dict:
+    t = next((x for x in sablonlar() if x["slug"] == a.slug), None)
+    if not t:
+        raise KaptanHata(f"'{a.slug}' adlı şablon yok. Liste: kaptan.py sablonlar")
+    durum = t.get("test", {}).get("durum")
+    if durum in ("CALISMADI", "BAGIMLI") and not a.zorla:
+        neden = "son testte çalışmadı" if durum == "CALISMADI" else "tek başına çalışmaz, başka pod ister"
+        raise KaptanHata(f"'{a.slug}' şablonu {neden}: {' '.join(t.get('notlar', []))[:400]} Yine de denemek için --zorla.")
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{1,40}[a-z0-9])", a.ad):
+        raise KaptanHata("Pod adı 3-42 karakter, küçük harf/rakam/tire olmalı, tireyle başlayıp bitmemeli.")
+    c = t["config"]
+    tenant = proje_id(a.proje)
+    z = zone(a.zone)
+    skular = katalog(z)
+    sku = a.sku or sablon_sku(c, skular)
+    sec = next((s for s in skular if s["sku_code"] == sku), None)
+    satilabilir = [s["sku_code"] for s in skular if s.get("sellable")]
+    if not sec or not sec.get("sellable"):
+        raise KaptanHata(f"Bu şablon için şu an alınabilir uygun paket yok (istenen: {sku or c.get('gpu_type')}). "
+                         f"Alınabilir olanlar: {satilabilir}. Bekleme listesi: kaptan.py bekleme-listesi <sku>")
+    if a.ad in [p.get("name") for p in podlar(tenant)]:
+        raise KaptanHata(f"Bu projede '{a.ad}' adlı pod zaten var.")
+
+    env, uretilen = {}, {}
+    for k_, v in (c.get("environment") or {}).items():
+        if isinstance(v, str) and "{{generate." in v:
+            env[k_] = uretilen[k_] = _uret(v)
+        else:
+            env[k_] = v
+    for e in a.env or []:
+        k_, v = e.split("=", 1)
+        env[k_] = v
+    g: dict = {"tenant_id": tenant, "name": a.ad, "image": t["image"], "zone_id": z, "sku_code": sku}
+    if c.get("expose_ingress"):
+        g["expose_ingress"] = True
+    if c.get("allow_internet_egress", True):    # panel: tanımsızsa açık
+        g["allow_internet_egress"] = True
+    if env:
+        g["env"] = env
+    for alan in ("web_port", "files", "command", "args"):
+        if c.get(alan):
+            g[alan] = c[alan]
+    if c.get("ports"):
+        g["ports"] = [{"container_port": p["containerPort"], "protocol": p.get("protocol") or "TCP", "name": p.get("name")}
+                      for p in c["ports"]]
+    vol = a.volume if a.volume is not None else (c.get("volume_storage_gb") or 0)
+    mount = c.get("volume_mount_path") or "/data"
+    if vol:
+        g["storage"] = {"size": f"{int(vol)}Gi", "mount_path": mount, "access_mode": "ReadWriteOnce",
+                        "volume_type": c.get("volume_type") or "persistent"}
+    bos = [k_ for k_, v in env.items() if v == ""]
+    degistir = [k_ for k_, v in env.items() if isinstance(v, str) and re.search(r"change.?me|changeme|your[-_]", v, re.I)]
+    ek = {"sablon": a.slug, "port": c.get("web_port") or ((c.get("ports") or [{}])[0].get("containerPort")),
+          "test_durumu": durum, "ilk_hazirlik_sn": t.get("test", {}).get("hazir_sn"), "notlar": t.get("notlar", [])}
+    if durum == "DENENMEDI":
+        ek["UYARI_DENENMEDI"] = "Bu şablon bu araçla denenmedi; açıldıktan sonra port ve logları kontrol et."
+    if bos:
+        ek["bos_env"] = bos
+    if degistir:
+        ek["UYARI_SABIT_SIR"] = (f"{', '.join(degistir)} şablonda sabit bir yer tutucu ('change-me' vb.). "
+                                 "Rastgele bir değer üretip --env ile ver: --env K=$(openssl rand -hex 24)")
+    if a.kuru:
+        gizli = {**g, "env": {k_: ("***" if k_ in uretilen else v) for k_, v in env.items()}} if env else g
+        gizli = {**gizli, "files": [{"path": f["path"], "content": f"<{len(f.get('content', ''))} karakter>"} for f in g.get("files", [])]} \
+            if g.get("files") else gizli
+        return {"kuru_calisma": True, "govde": gizli, "saatlik_ucret_usd": sec.get("hourly_price"), **ek,
+                **_bakiye_uyarisi(sec.get("hourly_price") or 0)}
+    uyari = _bakiye_uyarisi(sec.get("hourly_price") or 0)
+    sonuc = _olustur(g, sec, a.bekleme, bool(vol), mount, uyari)
+    if uretilen:
+        dosya = AYAR_DOSYASI.parent / f"sablon-{a.ad}.env"
+        dosya.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(dosya, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write("".join(f"{k_}={v}\n" for k_, v in uretilen.items()))
+        sonuc["uretilen_sirlar"] = f"{', '.join(uretilen)} → {dosya} (izin 600; sohbete yapıştırma)"
+    return {**sonuc, **ek}
 
 
 # ----------------------------------------------------------------- kurulum, doktor
@@ -525,6 +718,45 @@ def doktor() -> int:
 
 # ----------------------------------------------------------------- komutlar
 
+def hatirlat() -> int:
+    """Oturum başı hatırlatması (SessionStart hook). Çalışan pod yoksa hiçbir şey yazmaz.
+
+    Parolayla giriş YAPMAZ (her oturumda login 429 kilidine götürür); yalnızca önbellekteki
+    token'ı ya da yenileme token'ını kullanır. Her hatada sessizce çıkar. KAPTAN_HATIRLATMA=0 kapatır.
+    """
+    if (ayar("KAPTAN_HATIRLATMA") or "1").strip().lower() in ("0", "hayir", "hayır", "false", "no", "off"):
+        return 0
+    try:
+        d = json.loads(TOKEN_DOSYASI.read_text())
+        if d.get("url") not in (None, taban()):
+            return 0
+        tok = d.get("token") if d.get("bitis", 0) > time.time() + 30 else None
+        if not tok and d.get("yenileme"):
+            s, c = _istek("/auth/refresh", veri={"refresh_token": d["yenileme"]}, sure=6, tekrar=False)
+            tok = _token_kaydet(c.get("data", c), d["yenileme"]) if s == 200 and isinstance(c, dict) else None
+        if not tok:
+            return 0
+        al_ = lambda yol: veri(_istek(yol, tok, sure=6, tekrar=False))  # noqa: E731
+        calisan = []
+        for pr in al_("/projects") or []:
+            for p in al_(f"/pods?tenant_id={pr['id']}") or []:
+                if p.get("status") == "running":
+                    calisan.append((pr.get("name"), p.get("name"), p.get("sku_code"), float(p.get("hourly_cost") or 0)))
+        if not calisan:
+            return 0
+        b = al_("/billing/balance")
+        toplam = sum(x[3] for x in calisan)
+        bakiye = float(b.get("credit_balance") or 0)
+        liste = ", ".join(f"{x[1]} ({x[0]}, {x[2]}, ${x[3]:.2f}/saat)" for x in calisan[:6])
+        yeter = f", bakiye ${bakiye:.2f} (yaklaşık {bakiye / toplam:.0f} saat yeter)" if toplam > 0 else ""
+        print(f"Kaptan hatırlatma: {len(calisan)} pod çalışıyor ve ücret işliyor: {liste}. "
+              f"Toplam yaklaşık ${toplam:.2f}/saat{yeter}. Kullanıcı Kaptan'dan söz ederse ya da uygun bir anda, "
+              "kullanılmayan pod'ları uyutmayı/silmeyi önerebilirsin; kendiliğinden uyutma veya silme.")
+    except Exception:  # noqa: BLE001 - hatırlatma hiçbir zaman oturumu bozmamalı
+        return 0
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="kaptan.py", description="Gao Kaptan CLI", formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--surum", action="version", version=SURUM)
@@ -540,6 +772,7 @@ def main(argv=None) -> int:
 
     ekle("kurulum", "ilk kurulum: giriş bilgileri (parola gizli sorulur), varsayılan proje, LLM anahtarı")
     ekle("doktor", "kurulumu ve hesabı kontrol et (giriş, proje, bakiye, stok)")
+    ekle("hatirlat", "çalışan pod'lar ve saatlik harcama, tek satır (oturum başı hook'u için; parolayla giriş yapmaz)")
     ekle("giris", "giriş bilgilerini dene, token'ı önbelleğe al")
     p = ekle("cikis", "token önbelleğini sil"); p.add_argument("--hepsi", action="store_true", help="kayıtlı giriş bilgilerini de sil")
     ekle("zonlar", "zone listesi")
@@ -557,7 +790,8 @@ def main(argv=None) -> int:
     p.add_argument("--imaj", required=True, help="ör. python:3.11-slim, pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime")
     p.add_argument("--zone")
     p.add_argument("--acik-tut", action="store_true", help="komutu `sleep infinity` yap (python/ubuntu gibi çıplak imajlar kendiliğinden kapanır)")
-    p.add_argument("--komut", help="pod'un ana komutu, sh -c ile çalışır")
+    p.add_argument("--komut", help="pod'un ana komutu, sh -c ile çalışır (imajın ENTRYPOINT'ini ezer)")
+    p.add_argument("--arg", action="append", metavar="ARG", help="imajın ENTRYPOINT'ine argüman (docker run IMAJ arg1 arg2 gibi; tekrarlanabilir)")
     p.add_argument("--internet", action="store_true", help="dışarı internet çıkışını aç (pip/apt/git için gerekli)")
     p.add_argument("--volume", help="yeni kalıcı disk boyutu, ör. 20 veya 20Gi")
     p.add_argument("--volume-id", help="var olan volume'ün id'si (`volumeler`)")
@@ -568,9 +802,23 @@ def main(argv=None) -> int:
     p.add_argument("--bekleme", type=int, default=300, help="Running olana kadar en çok kaç sn bekle (0: bekleme)")
     p.add_argument("--kuru", action="store_true", help="istek gövdesini göster, pod açma")
 
+    p = ekle("sablonlar", "panel kataloğundaki şablonlar (örnek imaj/port/env/volume) ve test sonuçları")
+    p.add_argument("--kategori"); p.add_argument("--ara", help="ad/açıklama/imajda ara"); p.add_argument("--goster", metavar="SLUG", help="tek şablonun tam tanımı")
+    p = ekle("sablon-ac", "panel şablonundan pod aç (panelin gönderdiği isteğin aynısı)", proje=True)
+    p.add_argument("slug", help="`sablonlar` çıktısındaki ad, ör. jupyter, vllm-mig, postgres")
+    p.add_argument("--ad", required=True); p.add_argument("--sku", help="varsayılan: şablona yeten en ucuz alınabilir paket")
+    p.add_argument("--zone"); p.add_argument("--env", action="append", metavar="K=V", help="şablon env'ini ez/ekle")
+    p.add_argument("--volume", type=int, help="volume GiB (varsayılan şablonunki; 0 = volume yok)")
+    p.add_argument("--bekleme", type=int, default=300); p.add_argument("--kuru", action="store_true")
+    p.add_argument("--zorla", action="store_true", help="testte çalışmamış şablonu yine de aç")
+
     p = ekle("calistir", "pod'da kısa komut (≤300 sn)", pod=True); p.add_argument("cmd"); p.add_argument("--sure", type=int, default=120)
     p = ekle("arkaplan", "uzun iş: pod'da arka planda başlat, log'a yaz", pod=True); p.add_argument("isim"); p.add_argument("cmd")
     p = ekle("izle", "arka plan işinin log sonu ve bitip bitmediği", pod=True); p.add_argument("isim"); p.add_argument("--satir", type=int, default=40)
+    p.add_argument("--bekle", action="store_true", help="iş bitene kadar takip et (bilgisayar açık kalmalı)")
+    p.add_argument("--bitince-uyut", action="store_true", help="iş bitince pod'u uyut: ücret durur (--bekle içerir)")
+    p.add_argument("--aralik", type=int, default=120, help="kontrol aralığı, sn (en az 30)")
+    p.add_argument("--en-cok", type=float, default=72, help="en çok kaç saat beklenecek")
     p = ekle("gonder", "yerel dosyayı pod'a yükle", pod=True); p.add_argument("yerel"); p.add_argument("uzak")
     p = ekle("al", "pod'daki dosyayı indir", pod=True); p.add_argument("uzak"); p.add_argument("yerel")
     p = ekle("loglar", "konteyner logları", pod=True); p.add_argument("--satir", type=int, default=100)
@@ -599,6 +847,8 @@ def main(argv=None) -> int:
         kurulum()
     elif k == "doktor":
         return doktor()
+    elif k == "hatirlat":
+        return hatirlat()
     elif k == "cikis":
         TOKEN_DOSYASI.unlink(missing_ok=True)
         if a.hepsi:
@@ -627,9 +877,7 @@ def main(argv=None) -> int:
         d = veri(istek("/projects", {"name": a.ad, "zone_id": zone(a.zone)}, "POST"))
         yaz({x: d.get(x) for x in ("id", "name", "status")})
     elif k == "bakiye":
-        d = veri(istek("/billing/balance"))
-        yaz({"bakiye_usd": d.get("credit_balance"), "saatlik_harcama_usd": d.get("estimated_hourly_cost"),
-             "dusuk_bakiye": d.get("is_low_balance"), "aktif_pod": d.get("active_sessions")})
+        yaz(bakiye_durumu())
     elif k == "podlar":
         yaz([{**{x: p.get(x) for x in ("name", "id", "status", "phase", "sku_code", "image")}, "saatlik_usd": p.get("hourly_cost")}
              for p in podlar(proje_id(a.proje))])
@@ -639,6 +887,30 @@ def main(argv=None) -> int:
                                    "pvc_id", "restart_count", "web_port", "sleep_mode", "hourly_cost", "access_base_url")})
     elif k == "pod-ac":
         yaz(pod_ac(a))
+    elif k == "sablonlar":
+        if a.goster:
+            t = next((x for x in sablonlar() if x["slug"] == a.goster), None)
+            if not t:
+                raise KaptanHata(f"'{a.goster}' adlı şablon yok.")
+            c = dict(t["config"])
+            if c.get("files"):
+                c["files"] = [{"path": f["path"], "content": f.get("content", "")[:1500]} for f in c["files"]]
+            yaz({**t, "config": c})
+            return 0
+        etiket = {"CALISTI": "çalıştı", "CALISMADI": "ÇALIŞMADI", "BAGIMLI": "başka pod ister", "DENENMEDI": "denenmedi"}
+        print(f"{'şablon':<22}{'kategori':<12}{'GPU':<9}{'port':>6}  {'hazır':>6}  {'test':<16}imaj")
+        for t in sablonlar():
+            ts, c = t.get("test", {}), t["config"]
+            metin = f"{t['slug']} {t['ad']} {t.get('aciklama', '')} {t['image']}".lower()
+            if (a.kategori and a.kategori.lower() not in t["kategori"].lower()) or (a.ara and a.ara.lower() not in metin):
+                continue
+            gpu = c.get("mig_profile") or ("tam" if c.get("gpu_type") == "full_gpu" else "-")
+            port = c.get("web_port") or ((c.get("ports") or [{}])[0].get("containerPort") or "")
+            hz = f"{ts['hazir_sn']}s" if ts.get("hazir_sn") else ""
+            print(f"{t['slug']:<22}{t['kategori'][:11]:<12}{gpu:<9}{str(port):>6}  {hz:>6}  "
+                  f"{etiket.get(ts.get('durum'), '?'):<16}{t['image']}")
+    elif k == "sablon-ac":
+        yaz(sablon_ac(a))
     elif k == "calistir":
         r = calistir(a.cmd, pid(), a.sure)
         print(r["stdout"] or "", end="")
@@ -646,6 +918,10 @@ def main(argv=None) -> int:
         return r["exit_code"] or 0
     elif k == "arkaplan":
         print(arkaplan(a.isim, a.cmd, pid()))
+    elif k == "izle" and (a.bekle or a.bitince_uyut):
+        r = izle_bekle(a.isim, pid(), a.aralik, a.en_cok, a.bitince_uyut)
+        yaz(r)
+        return 0 if r["cikis_kodu"] == 0 else 1
     elif k == "izle":
         r = izle(a.isim, pid(), a.satir)
         print(r["log"], end="")

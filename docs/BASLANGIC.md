@@ -132,6 +132,8 @@ Claude Code'a doğal dille söyle:
 
 Claude önce `katalog`'a bakar ve şu an stokta olan paketleri ve saatlik ücretlerini söyler. Pahalı paket açmadan önce onay ister.
 
+Panelin Katalog'undaki hazır şablonlar da kullanılabilir: "Kaptan'da Jupyter şablonunu aç" ya da terminalde `kaptan sablonlar`. Elinde bir `docker-compose.yml` ya da `docker run` komutu varsa Claude'a ver; Kaptan'a çevirir.
+
 ### Panelden açmak istersen
 
 1. Sol menüden projeyi seç.
@@ -144,7 +146,9 @@ Claude önce `katalog`'a bakar ve şu an stokta olan paketleri ve saatlik ücret
 
 - Ücret, pod **çalıştığı sürece** saatlik paket fiyatı kadar düşer; GPU'yu kullanmasan da işler.
 - İş bitince: `uyut` (ücret durur, kalıcı disk kalır, konteyner diski silinir) ya da `sil`.
-- Claude'a ara sıra "Kaptan'da neler açık, saatte ne harcıyorum?" diye sor ya da `/kaptan:durum` kullan.
+- Claude'a ara sıra "Kaptan'da neler açık, saatte ne harcıyorum?" diye sor ya da `/kaptan:durum` kullan. Eklenti ayrıca her oturumun başında çalışan pod'ları hatırlatır.
+- Uzun bir işi başlatırken "bitince pod'u uyut" de: Claude işi takip eder ve bitince pod'u uyutur (bilgisayarın açık kalmalı).
+- Pod açarken bakiye 24 saatten az yetecekse Claude bunu söyler.
 - Bakiye sıfırlanınca pod'lar askıya alınır; bakiye yüklenince geri gelir.
 
 ## 8. Güncelleme ve kaldırma

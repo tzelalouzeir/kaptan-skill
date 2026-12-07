@@ -57,6 +57,24 @@ Platform her pod açılışında önce küçük bir hazırlık (`apt-get install
 
 Komut API'si bir isteği en çok 300 saniye bekler. Uzun işler `kaptan arkaplan isim "komut"` ile başlatılmalıdır; iş pod'da sürer, `kaptan izle isim` ilerlemeyi gösterir. Pod yeniden başlarsa konteyner diskindeki her şey (kurulu paketler dahil) silinir. Kalıcı olması gerekenleri `/data`'ya koy.
 
+### Uygulamamın arayüzü dışarıdan açılmıyor
+
+Önce sorunun nerede olduğunu bul; nginx eklemek ya da başka pod açmak genellikle işe yaramaz:
+
+1. Uygulama pod'un içinde cevap veriyor mu? Claude'a "pod'un içinden portu dene" de. İçeride de bozuksa sorun uygulamadadır (log).
+2. Bağlantıyı **gizli pencerede** aç. Aynı tarayıcıda başka bir pod'un bağlantısını açtıysan çerezi ezilmiştir; sekmede yanlış uygulama görünür.
+3. Girişten sonra adres `...kaptan.isnet.net.tr` olup "siteye ulaşılamıyor" diyorsa uygulamanın public/base URL ayarını `https://kptnpods.isnet.net.tr` yap (LiteLLM: `PROXY_BASE_URL`).
+
+Relay bağlantısı tarayıcıda 8 saat geçerlidir; sonra `kaptan erisim` ile yenile.
+
+### docker-compose.yml'ımı Kaptan'da çalıştırabilir miyim?
+
+Çoğunlukla evet: her servis bir pod olur, pod'lar birbirine `<pod-adı>-svc:<port>` ile ulaşır. Claude'a dosyayı verip "Kaptan'a taşı" demen yeter. Docker soketi, `privileged`, birden çok volume ya da 4 GiB'tan fazla RAM isteyen CPU servisleri doğrudan taşınamaz; Claude bunları baştan söyler. Ayrıntı: [donusturme.md](../skills/kaptan/reference/donusturme.md).
+
+### Açık unuttuğum pod para yakar mı?
+
+Evet, pod çalıştığı sürece saatlik ücret işler. Eklenti her Claude Code oturumunun başında çalışan pod'ları ve saatlik harcamayı hatırlatır (kapatmak için `KAPTAN_HATIRLATMA=0`). Uzun bir işi başlatırken "bitince pod'u uyut" dersen Claude `izle --bitince-uyut` ile takip eder; bunun için bilgisayarının açık kalması gerekir.
+
 ### Windows'ta çalışır mı?
 
 Eklenti yolu ve `kaptan.py` Windows'ta çalışır (`python3` yerine `py`). `install.sh` macOS/Linux/WSL içindir.

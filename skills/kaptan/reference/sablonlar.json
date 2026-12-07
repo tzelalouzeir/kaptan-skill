@@ -1,0 +1,2660 @@
+{
+ "kaynak": "Kaptan paneli Katalog (/catalog), platform v0.92",
+ "test_tarihi": "2026-12-07",
+ "aciklama": "Panelin şablon tanımları ve bu repoda yapılan canlı açılış testlerinin sonucu. durum: CALISTI = pod açıldı ve portu cevap verdi; CALISMADI; BAGIMLI = başka pod ister; DENENMEDI = test zamanında paket stoğu yoktu.",
+ "sablonlar": [
+  {
+   "slug": "laya",
+   "ad": "Laya (karar modeli)",
+   "kategori": "AI/ML",
+   "aciklama": "A 421M decision model served over HTTP: you post a state plus typed questions and get answers back with probabilities — no text generation, so nothing to parse and nothing to hallucinate. Runs on CPU, needs NO GPU, and bills zero output tokens. One pod: the package ships its own server (POST /v1/systemone), the endpoint is bearer-protected and other pods reach it by service DNS. Accuracy is a separate question from cost — we measured it on two published datasets and wrote down both the numbers and the baselines, so read the Laya example page before you build on it.",
+   "image": "python:3.11-slim",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 15,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "/etc/laya-bootstrap.sh"
+    ],
+    "files": [
+     {
+      "path": "/etc/laya-bootstrap.sh",
+      "content": "#!/usr/bin/env bash\nset -e\nexec > >(tee -a /var/log/laya.log) 2>&1\n\necho \"=== 1/4 CPU torch + laya[serve] ===\"\n# CPU tekerlegi AYRI indeksten geliyor. Varsayilan PyPI tekeri CUDA bagimliliklarini\n# cekiyor; GPU'su olmayan bu pod'da o paketler yalnizca disk ve indirme suresi harcar.\n#\n# --no-cache-dir BILEREK YOK: platform PIP_CACHE_DIR'i kalici diske yonlendiriyor\n# (pod_service, has_workspace dali), yani onbellek pod yeniden dogdugunda yerinde\n# duruyor ve ikinci acilis cok daha hizli. Ayni sey HF_HOME icin de gecerli, o yuzden\n# checkpoint'i nereye indirecegimizi bu betikte ayarlamiyoruz -- sablonun disk istemesi\n# yeterli.\npip install   --index-url https://download.pytorch.org/whl/cpu   --extra-index-url https://pypi.org/simple   torch \"laya[serve]\"\n\necho \"=== 2/4 is parcaci sayisi ===\"\n# laya-serve'in kendi belgesindeki uyari: LAYA_THREADS'i fiziksel cekirdek sayisinin\n# USTUNE cikarmak \"a large regression\". Bos birakilirsa modul hic sinir koymuyor\n# (_apply_thread_limit bos degeri None sayiyor) ve torch kendi varsayilanini kullaniyor\n# -- bu platformda ise konteyner kendi kotasindan COK daha fazla cekirdek goruyor:\n# cpu.std-2'de olculdu, kota 2 cekirdek ama nproc 32 diyor. Yani varsayilan 16 kat\n# asiri abone olur. Deger pod'un GERCEK cpu kotasindan (cgroup) turetiliyor; env'de\n# bir sey yazdiysaniz ona dokunulmuyor.\nif [ -z \"$LAYA_THREADS\" ]; then\n  LAYA_THREADS=\"$(python3 - <<'PYTHREADS'\nimport math\nimport os\n\nn = None\ntry:                                                  # cgroup v2\n    with open(\"/sys/fs/cgroup/cpu.max\") as fh:\n        quota, period = fh.read().split()\n    if quota != \"max\":\n        n = math.ceil(int(quota) / int(period))\nexcept Exception:\n    pass\nif n is None:\n    try:                                              # cgroup v1\n        with open(\"/sys/fs/cgroup/cpu/cpu.cfs_quota_us\") as fh:\n            q = int(fh.read())\n        with open(\"/sys/fs/cgroup/cpu/cpu.cfs_period_us\") as fh:\n            p = int(fh.read())\n        if q > 0:\n            n = math.ceil(q / p)\n    except Exception:\n        pass\nprint(max(1, n or (os.cpu_count() or 1)))\nPYTHREADS\n)\"\n  export LAYA_THREADS\nfi\necho \"LAYA_THREADS=$LAYA_THREADS  (bos birakilirsa pod'un cpu kotasindan turetilir)\"\n\necho \"=== 3/4 isitma ===\"\n# OLCULDU: LAYA_PRELOAD=1 checkpoint'i belleğe aliyor ama ILERI GECISI isitmiyor. 2 vCPU'lu\n# bir pod'da ilk istek 94,8 saniye surdu; ayni pod'da sonraki istekler 1,0-1,2 saniye.\n# Yani isitilmazsa ilk kullanici, calismayan bir uc ile yavas bir ucu ayirt edemiyor.\n# Arka plana atilan bu alt kabuk sunucu ayaga kalkinca bir kez atesleniyor; laya-serve\n# PID 1 olarak kaliyor (sinyal islemesi icin) cunku isitma exec'ten ONCE fona aliniyor.\n(\n  for _ in $(seq 1 240); do\n    python3 - <<'PYWAIT' && break\nimport sys, urllib.request\ntry:\n    urllib.request.urlopen(\"http://127.0.0.1:8000/health\", timeout=5)\nexcept Exception:\n    sys.exit(1)\nPYWAIT\n    sleep 5\n  done\n  python3 - <<'PYWARM' || true\nimport json\nimport os\nimport time\nimport urllib.request\n\nbody = json.dumps({\n    \"state\": {\"message\": \"isitma\"},\n    \"questions\": {\"w\": {\"type\": \"noul\", \"instructions\": \"test\"}},\n}).encode()\nh = {\"Content-Type\": \"application/json\"}\nkey = os.environ.get(\"LAYA_API_KEY\")\nif key:\n    h[\"Authorization\"] = \"Bearer \" + key\nt0 = time.perf_counter()\nreq = urllib.request.Request(\"http://127.0.0.1:8000/v1/systemone\", data=body, headers=h)\nwith urllib.request.urlopen(req, timeout=600) as r:\n    r.read()\nprint(\"isitma bitti: %.0f ms\" % ((time.perf_counter() - t0) * 1000), flush=True)\nPYWARM\n) >> /var/log/laya.log 2>&1 &\n\necho \"=== 4/4 laya-serve ===\"\necho \"Checkpoint ilk acilista HuggingFace'ten iniyor (birkac dakika).\"\necho \"Kalici disk bagli oldugu icin bir daha inmez.\"\necho \"Uclar:  GET /health   ·   POST /v1/systemone\"\necho \"LAYA_API_KEY dolu, yani her istek 'Authorization: Bearer <anahtar>' istiyor.\"\nexec laya-serve\n"
+     }
+    ],
+    "environment": {
+     "LAYA_API_KEY": "{{generate.hex:24}}",
+     "LAYA_HOST": "0.0.0.0",
+     "LAYA_PORT": "8000",
+     "LAYA_PRELOAD": "1",
+     "LAYA_MODELS": "multilingual",
+     "LAYA_THREADS": ""
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 8000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 253,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "ollama-24-7-mig",
+   "ad": "Ollama (24/7, 1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "Always-on Ollama on a single MIG slice (inference backend; persistent cache). 1g.18gb ≈ 16 GiB VRAM → fits ~7B–13B (q4). Larger models need a bigger MIG profile or full GPU — one model can't span 2 slices.",
+   "image": "ollama/ollama:0.33.0",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 50,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "environment": {
+     "OLLAMA_MODELS": "/data/models",
+     "OLLAMA_KEEP_ALIVE": "-1"
+    },
+    "ports": [
+     {
+      "name": "ollama",
+      "containerPort": 11434,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "ollama-mig",
+   "ad": "Ollama (1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "Ollama on a single MIG slice; model unloads from VRAM after idle. 1g.18gb ≈ 16 GiB → fits ~7B–13B (q4). Bigger model → bigger MIG profile or full GPU (one model can't span 2 slices).",
+   "image": "ollama/ollama:0.33.0",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 50,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "environment": {
+     "OLLAMA_MODELS": "/data/models"
+    },
+    "ports": [
+     {
+      "name": "ollama",
+      "containerPort": 11434,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "unsloth-studio-mig",
+   "ad": "Unsloth Studio (1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "Fine-tune an LLM from the browser, no code: pick a model and a dataset, watch the loss curve, then chat with the result. 1g.18gb ≈ 16 GiB → comfortable for QLoRA up to ~3B; a bigger model needs a bigger slice. Studio is the published app; Jupyter Lab also runs inside the pod on 8888 and is reached from the terminal. FIRST BOOT IS SLOW: the image is ~7 GB and the container then builds the Studio frontend and installs flash-attn — measured 33 min to pull on a cold node plus ~15 min of setup. On a node that already has the image the pod was Running in 33 seconds.",
+   "image": "unsloth/unsloth:2026.5.9-pt2.10.0-vllm-0.16.0-cu12.8-studio-release-v0.1.43-beta-2026-MAY-31",
+   "config": {
+    "cpu_cores": 8,
+    "memory_gb": 32,
+    "container_storage_gb": 40,
+    "volume_storage_gb": 100,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace/work",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "environment": {
+     "JUPYTER_PASSWORD": "{{generate.password}}",
+     "HF_HOME": "/workspace/work/hf"
+    },
+    "ports": [
+     {
+      "name": "studio",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     },
+     {
+      "name": "jupyter",
+      "containerPort": 8888,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 8000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "100 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "vllm-mig",
+   "ad": "vLLM (OpenAI API, 1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "High-throughput OpenAI-compatible LLM server (PagedAttention, continuous batching) on a single MIG slice — beats Ollama on one slice and drops straight into Serverless/Chat config base_url. Default model fits 1g.18gb (~16 GiB); edit --model to taste.",
+   "image": "vllm/vllm-openai:v0.28.0",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 16,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 60,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "environment": {
+     "HF_HOME": "/data/hf",
+     "HUGGING_FACE_HUB_TOKEN": ""
+    },
+    "args": [
+     "--model",
+     "Qwen/Qwen2.5-7B-Instruct-AWQ",
+     "--quantization",
+     "awq",
+     "--max-model-len",
+     "8192",
+     "--gpu-memory-utilization",
+     "0.92",
+     "--enable-auto-tool-choice",
+     "--tool-call-parser",
+     "hermes"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "60 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "vllm-qwen-fp8-mig",
+   "ad": "vLLM — Qwen3.8 27B FP8 (1× MIG 4g.71gb)",
+   "kategori": "AI/ML",
+   "aciklama": "27B modeli tek 4g.71gb dilimine FP8 ile sığdırır. Ölçüldü: tek kullanıcıda 65,6 ms TTFT, 16 eşzamanlıda 600 tok/sn. --prefix-match-unit 16 tekrar eden istemde 3 kata kadar hızlandırır.",
+   "image": "vllm/vllm-openai:v0.28.0",
+   "config": {
+    "cpu_cores": 8,
+    "memory_gb": 40,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 80,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "mig",
+    "mig_profile": "4g.71gb",
+    "mig_count": 1,
+    "environment": {
+     "HF_HOME": "/data/hf",
+     "HUGGING_FACE_HUB_TOKEN": ""
+    },
+    "args": [
+     "--model",
+     "Qwen/Qwen3.8-27B-FP8",
+     "--tensor-parallel-size",
+     "1",
+     "--kv-cache-dtype",
+     "fp8",
+     "--enable-prefix-caching",
+     "--prefix-match-unit",
+     "16",
+     "--reasoning-parser",
+     "qwen3",
+     "--max-model-len",
+     "65536"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 8000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "80 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "vllm-fullgpu-tp2",
+   "ad": "vLLM (Full GPU ×2, tensor-parallel)",
+   "kategori": "AI/ML",
+   "aciklama": "vLLM serving a large model split across 2 FULL GPUs with tensor parallelism (NVLink/NCCL). Use when the model is bigger than one slice — MIG cannot be pooled. Default is a 72B; edit --model / --tensor-parallel-size.",
+   "image": "vllm/vllm-openai:v0.28.0",
+   "config": {
+    "cpu_cores": 16,
+    "memory_gb": 64,
+    "container_storage_gb": 16,
+    "volume_storage_gb": 200,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "full_gpu",
+    "gpu_request": 2,
+    "environment": {
+     "HF_HOME": "/data/hf",
+     "HUGGING_FACE_HUB_TOKEN": ""
+    },
+    "args": [
+     "--model",
+     "Qwen/Qwen2.5-72B-Instruct",
+     "--tensor-parallel-size",
+     "2",
+     "--max-model-len",
+     "8192",
+     "--gpu-memory-utilization",
+     "0.92",
+     "--enable-auto-tool-choice",
+     "--tool-call-parser",
+     "hermes"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "200 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "tgi-mig",
+   "ad": "HF Text Generation Inference (1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "HuggingFace TGI LLM server (OpenAI-compatible /v1) on a single MIG slice. Set MODEL_ID to any HF model that fits ~16 GiB. Alternative serving engine to vLLM/Ollama.",
+   "image": "ghcr.io/huggingface/text-generation-inference:latest",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 16,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 60,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "environment": {
+     "MODEL_ID": "Qwen/Qwen2.5-3B-Instruct",
+     "HF_HOME": "/data/hf",
+     "HUGGING_FACE_HUB_TOKEN": ""
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 80,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "60 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "pytorch-jupyter-mig",
+   "ad": "PyTorch + Jupyter (1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "CUDA PyTorch JupyterLab for ML dev/training on a single MIG slice. NOTE: one job can't span 2 MIG slices (no NCCL/P2P) — for multi-GPU DDP/FSDP use a full GPU. JupyterLab on :8888 — set JUPYTER_TOKEN at deploy.",
+   "image": "quay.io/jupyter/pytorch-notebook:cuda12-latest",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 16,
+    "container_storage_gb": 25,
+    "volume_storage_gb": 80,
+    "volume_type": "persistent",
+    "volume_mount_path": "/home/jovyan/work",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "environment": {
+     "JUPYTER_TOKEN": "{{generate.hex:32}}"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8888,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "80 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "node-20-alpine",
+   "ad": "Node.js 20 Alpine",
+   "kategori": "Full Stack",
+   "aciklama": "Node.js 20 LTS on Alpine Linux for apps and APIs",
+   "image": "node:20-alpine",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "node",
+     "-e",
+     "require('http').createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/plain'});r.end('Node 20 running on Kaptan');}).listen(3000,'0.0.0.0')"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19
+   },
+   "notlar": []
+  },
+  {
+   "slug": "node-22",
+   "ad": "Node.js 22",
+   "kategori": "Full Stack",
+   "aciklama": "Node.js 22 current LTS for Next.js, Express, NestJS",
+   "image": "node:22-bookworm-slim",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "node",
+     "-e",
+     "require('http').createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/plain'});r.end('OK');}).listen(3000,'0.0.0.0')"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 58,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "nextjs",
+   "ad": "Next.js",
+   "kategori": "Full Stack",
+   "aciklama": "Next.js full-stack React framework (Node base)",
+   "image": "node:20-alpine",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sh",
+     "-c",
+     "npx create-next-app@latest . --yes && npm run dev"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 82,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "django",
+   "ad": "Django",
+   "kategori": "Full Stack",
+   "aciklama": "Python Django web framework with SQLite/Postgres",
+   "image": "python:3.12-slim",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "-c",
+     "pip install django gunicorn && django-admin startproject app . && gunicorn app.wsgi:application --bind 0.0.0.0:8000"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 59,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "flask",
+   "ad": "Flask",
+   "kategori": "Full Stack",
+   "aciklama": "Python Flask lightweight API and web app",
+   "image": "python:3.12-slim",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "-c",
+     "pip install -q flask gunicorn; cd /workspace; [ -f app.py ] || printf 'from flask import Flask\\napp = Flask(__name__)\\n@app.route(\"/\")\\ndef home():\\n    return \"Flask is running on Kaptan\"\\n' > app.py; exec gunicorn -b 0.0.0.0:5000 app:app"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 5000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 20,
+    "sku": "cpu.std-1"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "fastapi",
+   "ad": "FastAPI",
+   "kategori": "Full Stack",
+   "aciklama": "Python FastAPI high-performance API framework",
+   "image": "python:3.12-slim",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "-c",
+     "pip install -q fastapi uvicorn; cd /workspace; [ -f main.py ] || printf 'from fastapi import FastAPI\\napp = FastAPI()\\n@app.get(\"/\")\\ndef home():\\n    return {\"status\": \"FastAPI is running on Kaptan\"}\\n' > main.py; exec uvicorn main:app --host 0.0.0.0 --port 8000"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 79,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "ruby-rails",
+   "ad": "Ruby on Rails",
+   "kategori": "Full Stack",
+   "aciklama": "Ruby on Rails full-stack web framework",
+   "image": "ruby:3.2",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "-c",
+     "gem install rails --no-document && ([ -d app ] || rails new app -d sqlite3 --skip-git --skip-javascript) && cd app && exec bin/rails server -b 0.0.0.0"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 217,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "laravel",
+   "ad": "Laravel (PHP)",
+   "kategori": "Full Stack",
+   "aciklama": "PHP Laravel full-stack framework",
+   "image": "php:8.2-cli",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 3,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "-c",
+     "apt-get update -qq && apt-get install -y -qq git unzip libzip-dev libonig-dev libxml2-dev libsqlite3-dev >/dev/null && docker-php-ext-install -j2 pdo pdo_sqlite mbstring xml bcmath zip >/dev/null && curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer && ([ -d app ] || composer create-project laravel/laravel app --no-interaction) && cd app && exec php artisan serve --host=0.0.0.0 --port=8000"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 156,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "dotnet-aspnet",
+   "ad": "ASP.NET Core",
+   "kategori": "Full Stack",
+   "aciklama": "C# ASP.NET Core web API and MVC",
+   "image": "mcr.microsoft.com/dotnet/aspnet:8.0",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sleep",
+     "infinity"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8080,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Boş ortam (`sleep infinity`): uygulamanı kendin yükleyip başlat."
+   ]
+  },
+  {
+   "slug": "express-api",
+   "ad": "Express.js API",
+   "kategori": "Full Stack",
+   "aciklama": "Node.js Express REST API server",
+   "image": "node:20-alpine",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sh",
+     "-c",
+     "npm init -y && npm install express && node -e \"require('express')().get('/',(q,r)=>r.send('OK')).listen(3000)\""
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19,
+    "sku": "cpu.std-1"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "nuxt",
+   "ad": "Nuxt 3",
+   "kategori": "Full Stack",
+   "aciklama": "Vue/Nuxt 3 full-stack framework (Node base)",
+   "image": "node:20-alpine",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace",
+    "gpu_type": "none",
+    "command": [
+     "sh",
+     "-c",
+     "cd /workspace; if [ -d app/node_modules ]; then cd app && exec npm run dev -- --host 0.0.0.0; fi; echo 'Nuxt 3 base ready. Scaffold in the terminal: npx nuxi@latest init app  (pick a starter), then: cd app && npm install && npm run dev -- --host 0.0.0.0'; exec sleep infinity"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Boş ortam: komut yalnızca bekler. Terminalde `npx nuxi@latest init app`, sonra `npm run dev -- --host 0.0.0.0`."
+   ]
+  },
+  {
+   "slug": "spring-boot",
+   "ad": "Spring Boot",
+   "kategori": "Full Stack",
+   "aciklama": "Java Spring Boot REST API and web app",
+   "image": "eclipse-temurin:21-jdk-alpine",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sleep",
+     "infinity"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8080,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "DENENMEDI",
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "ollama",
+   "ad": "Ollama",
+   "kategori": "AI/ML",
+   "aciklama": "Large language models with GPU support",
+   "image": "ollama/ollama:0.33.0",
+   "config": {
+    "cpu_cores": 8,
+    "memory_gb": 16,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "volume_mount_path": "/root/.ollama",
+    "gpu_type": "full_gpu",
+    "gpu_request": 2,
+    "command": [
+     "ollama",
+     "serve"
+    ],
+    "ports": [
+     {
+      "name": "ollama",
+      "containerPort": 11434,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "CUDA_VISIBLE_DEVICES": "0,1",
+     "OLLAMA_FLASH_ATTENTION": "1"
+    },
+    "read_only_root_filesystem": true,
+    "create_service": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "vllm-cpu",
+   "ad": "vLLM CPU",
+   "kategori": "AI/ML",
+   "aciklama": "OpenAI-compatible LLM inference on CPU. Uses Qwen2-0.5B by default; change command for other models.",
+   "image": "openeuler/vllm-cpu:0.14.0-oe2403sp3",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/workspace",
+    "gpu_type": "none",
+    "command": [
+     "vllm",
+     "serve",
+     "Qwen/Qwen2-0.5B-Instruct",
+     "--max-model-len",
+     "4096"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "VLLM_USE_MODELSCOPE": "false",
+     "HF_HOME": "/workspace",
+     "VLLM_CPU_KVCACHE_SPACE": "4"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISMADI",
+    "sku": "cpu.std-2",
+    "not": "4 vCPU / 8 GiB istiyor; en büyük CPU paketi cpu.std-2 (2 vCPU / 4 GiB). Pod sürekli yeniden başladı. CPU üzerinde LLM ye"
+   },
+   "notlar": [
+    "4 vCPU / 8 GiB istiyor; en büyük CPU paketi cpu.std-2 (2 vCPU / 4 GiB). Pod sürekli yeniden başladı. CPU üzerinde LLM yerine Kaptan LLM API ya da GPU paketi kullan.",
+    "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur."
+   ]
+  },
+  {
+   "slug": "nextchat",
+   "ad": "NextChat",
+   "kategori": "AI/ML",
+   "aciklama": "Light and fast AI chat assistant. Supports Claude, DeepSeek, GPT-4 & Gemini. Set OPENAI_API_KEY and optional CODE (password) in deploy.",
+   "image": "yidadaa/chatgpt-next-web:v2.16.1",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "HOSTNAME": "0.0.0.0",
+     "OPENAI_API_KEY": "sk-your-openai-api-key",
+     "CODE": ""
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "open-webui",
+   "ad": "Open WebUI",
+   "kategori": "AI/ML",
+   "aciklama": "User-friendly self-hosted AI interface. Supports Ollama, OpenAI API, RAG. When using Kaptan port-forward, set WEBUI_URL to the base URL (e.g. http://10.3.169.150:8888). Set OLLAMA_BASE_URL if Ollama is on another server; optional OPENAI_API_KEY and OPENAI_API_BASE_URL for OpenAI-compatible inference (e.g. Kaptan inference gateway).",
+   "image": "ghcr.io/open-webui/open-webui:main",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/app/backend/data",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8080,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "WEBUI_URL": "http://YOUR_PROXY_HOST:8888",
+     "OLLAMA_BASE_URL": "",
+     "OPENAI_API_KEY": "",
+     "OPENAI_API_BASE_URL": ""
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "jupyter",
+   "ad": "Jupyter",
+   "kategori": "Development",
+   "aciklama": "Data science notebook server",
+   "image": "jupyter/scipy-notebook:python-3.11",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/home/jovyan",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "jupyter",
+      "containerPort": 8888,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": true,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "vscode",
+   "ad": "VSCode",
+   "kategori": "Development",
+   "aciklama": "VS Code in the browser. Full IDE with extensions and terminal.",
+   "image": "lscr.io/linuxserver/code-server:latest",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/config",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8443,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "PUID": "1000",
+     "PGID": "1000",
+     "TZ": "Etc/UTC",
+     "PASSWORD": "{{generate.password}}",
+     "HOME": "/config"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "nginx",
+   "ad": "Nginx",
+   "kategori": "Web Server",
+   "aciklama": "Web server and reverse proxy",
+   "image": "nginx:1.31.4",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 5,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 80,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": true,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "postgres",
+   "ad": "PostgreSQL",
+   "kategori": "Database",
+   "aciklama": "Advanced relational database",
+   "image": "postgres:15",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "volume_mount_path": "/var/lib/postgresql/data",
+    "gpu_type": "none",
+    "environment": {
+     "POSTGRES_DB": "mydb",
+     "POSTGRES_USER": "postgres",
+     "POSTGRES_PASSWORD": "{{generate.password}}",
+     "PGDATA": "/var/lib/postgresql/data/pgdata"
+    },
+    "ports": [
+     {
+      "name": "postgres",
+      "containerPort": 5432,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": true,
+    "create_service": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "redis",
+   "ad": "Redis",
+   "kategori": "Database",
+   "aciklama": "In-memory cache and database",
+   "image": "redis:7-alpine",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 5,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "redis",
+      "containerPort": 6379,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": true,
+    "create_service": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "mongodb",
+   "ad": "MongoDB",
+   "kategori": "Database",
+   "aciklama": "NoSQL document database for modern apps",
+   "image": "mongo:7",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "environment": {
+     "MONGO_INITDB_ROOT_USERNAME": "admin",
+     "MONGO_INITDB_ROOT_PASSWORD": "{{generate.password}}"
+    },
+    "ports": [
+     {
+      "name": "mongo",
+      "containerPort": 27017,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "mysql",
+   "ad": "MySQL",
+   "kategori": "Database",
+   "aciklama": "Popular relational database for web apps",
+   "image": "mysql:8.0",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "environment": {
+     "MYSQL_ROOT_PASSWORD": "{{generate.password}}",
+     "MYSQL_DATABASE": "app"
+    },
+    "ports": [
+     {
+      "name": "mysql",
+      "containerPort": 3306,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "3306 portu açıldı (\"ready for connections\")."
+   ]
+  },
+  {
+   "slug": "cuda",
+   "ad": "NVIDIA CUDA",
+   "kategori": "AI/ML",
+   "aciklama": "CUDA base image for deep learning and GPU computing",
+   "image": "nvidia/cuda:12.0.0-base-ubuntu22.04",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "full_gpu",
+    "gpu_request": 1,
+    "command": [
+     "sleep",
+     "infinity"
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": false
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19,
+    "sku": "h200-4g71"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "qdrant",
+   "ad": "Qdrant Vector DB",
+   "kategori": "AI/ML",
+   "aciklama": "High-performance vector database (REST + gRPC), persistent storage.",
+   "image": "qdrant/qdrant:v1.19.0",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "volume_mount_path": "/qdrant/storage",
+    "web_port": 6333,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "rest",
+      "containerPort": 6333,
+      "protocol": "TCP"
+     },
+     {
+      "name": "grpc",
+      "containerPort": 6334,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "clickhouse",
+   "ad": "ClickHouse",
+   "kategori": "Database",
+   "aciklama": "Fast open-source OLAP database (HTTP + native), can query S3/MinIO.",
+   "image": "clickhouse/clickhouse-server:26.7.5.10",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 50,
+    "volume_type": "persistent",
+    "volume_mount_path": "/var/lib/clickhouse",
+    "web_port": 8123,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8123,
+      "protocol": "TCP"
+     },
+     {
+      "name": "native",
+      "containerPort": 9000,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "minio",
+   "ad": "MinIO",
+   "kategori": "Database",
+   "aciklama": "S3-compatible object storage with a web console.",
+   "image": "minio/minio:RELEASE.2025-09-07T16-13-09Z",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 50,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "none",
+    "command": [
+     "minio"
+    ],
+    "args": [
+     "server",
+     "/data",
+     "--console-address",
+     ":9001"
+    ],
+    "web_port": 9001,
+    "ports": [
+     {
+      "name": "s3",
+      "containerPort": 9000,
+      "protocol": "TCP"
+     },
+     {
+      "name": "console",
+      "containerPort": 9001,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "trino",
+   "ad": "Trino",
+   "kategori": "Database",
+   "aciklama": "Distributed SQL query engine — query S3/MinIO, Iceberg, and more in place.",
+   "image": "trinodb/trino:483",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "web_port": 8080,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8080,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "files": [
+     {
+      "path": "/etc/trino/config.properties",
+      "content": "#single node install config\ncoordinator=true\nnode-scheduler.include-coordinator=true\ndiscovery.uri=http://localhost:8080\ncatalog.management=${ENV:CATALOG_MANAGEMENT}\nhttp-server.process-forwarded=true\n"
+     }
+    ]
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 20,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "nessie",
+   "ad": "Nessie",
+   "kategori": "Database",
+   "aciklama": "Transactional catalog for Apache Iceberg tables, with an Iceberg REST API.",
+   "image": "ghcr.io/projectnessie/nessie:0.104.1",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 5,
+    "volume_storage_gb": 5,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "web_port": 19120,
+    "gpu_type": "none",
+    "environment": {
+     "NESSIE_VERSION_STORE_TYPE": "IN_MEMORY",
+     "QUARKUS_HTTP_PORT": "19120"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 19120,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 20,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "iceberg-rest",
+   "ad": "Iceberg REST Catalog",
+   "kategori": "Database",
+   "aciklama": "Apache Iceberg's own REST catalog — tracks which metadata file each table points at.",
+   "image": "apache/iceberg-rest-fixture:1.9.1",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 0,
+    "web_port": 8181,
+    "gpu_type": "none",
+    "environment": {
+     "CATALOG_IO__IMPL": "org.apache.iceberg.aws.s3.S3FileIO",
+     "CATALOG_S3_PATH__STYLE__ACCESS": "true",
+     "AWS_REGION": "us-east-1"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8181,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": false
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 58,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "golang",
+   "ad": "Go Development",
+   "kategori": "Development",
+   "aciklama": "Golang development environment",
+   "image": "golang:1.20.1",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sleep",
+     "infinity"
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": false
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19,
+    "sku": "cpu.std-2"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "ubuntu",
+   "ad": "Ubuntu Base",
+   "kategori": "Custom",
+   "aciklama": "Ubuntu 22.04 base container for custom deployments",
+   "image": "ubuntu:22.04",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sleep",
+     "infinity"
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": false,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19,
+    "sku": "cpu.std-1"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "anythingllm",
+   "ad": "AnythingLLM",
+   "kategori": "AI/ML",
+   "aciklama": "AI-powered document chat and knowledge base. Kaptan inference-as-a-service (OpenAI-uyumlu) üzerinden model alır — deploy'da inference base_url + API key girin.",
+   "image": "mintplexlabs/anythingllm:1.15.0",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 8,
+    "volume_storage_gb": 50,
+    "volume_type": "persistent",
+    "volume_mount_path": "/app/server/storage",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "anythingllm",
+      "containerPort": 3001,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 3001,
+    "environment": {
+     "STORAGE_DIR": "/app/server/storage",
+     "JWT_SECRET": "{{generate.hex:48}}",
+     "LLM_PROVIDER": "generic-openai",
+     "GENERIC_OPEN_AI_BASE_PATH": "",
+     "GENERIC_OPEN_AI_API_KEY": "",
+     "GENERIC_OPEN_AI_MODEL_PREF": "",
+     "GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT": "4096",
+     "GENERIC_OPEN_AI_MAX_TOKENS": "8192",
+     "PROVIDER_DISABLE_NATIVE_TOOL_CALLING": "generic-openai",
+     "EMBEDDING_ENGINE": "generic-openai",
+     "EMBEDDING_BASE_PATH": "",
+     "EMBEDDING_MODEL_PREF": "",
+     "GENERIC_OPEN_AI_EMBEDDING_API_KEY": "",
+     "EMBEDDING_MODEL_MAX_CHUNK_LENGTH": "1000",
+     "VECTOR_DB": "lancedb",
+     "WHISPER_PROVIDER": "local",
+     "TTS_PROVIDER": "native",
+     "PASSWORDMINCHAR": "8"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": false,
+    "dependencies": [
+     {
+      "key": "OLLAMA",
+      "kind": "ollama",
+      "port": 11434,
+      "secret": false,
+      "env": {
+       "OLLAMA_BASE_URL": "{{dep.OLLAMA.url}}"
+      },
+      "provision": {
+       "image": "ollama/ollama:0.33.0",
+       "ports": [
+        {
+         "container_port": 11434
+        }
+       ],
+       "volume": {
+        "size": "20Gi",
+        "mount_path": "/root/.ollama"
+       }
+      }
+     }
+    ]
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 20,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Panel bunu ollama bağımlılığıyla kurar; tek başına açılınca bağımlılığı kendin kur ve env'e adresini yaz (`<pod>-svc:<port>`).",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "n8n",
+   "ad": "n8n",
+   "kategori": "AI/ML",
+   "aciklama": "Workflow automation with 400+ integrations and native AI/agent nodes — the self-hosted Zapier alternative.",
+   "image": "n8nio/n8n:2.36.7",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/home/node/.n8n",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 5678,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "N8N_HOST": "0.0.0.0",
+     "N8N_PORT": "5678",
+     "N8N_PROTOCOL": "http",
+     "N8N_SECURE_COOKIE": "false",
+     "N8N_ENCRYPTION_KEY": "change-me-to-a-strong-secret",
+     "N8N_RUNNERS_ENABLED": "true",
+     "GENERIC_TIMEZONE": "UTC"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 20,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "langflow",
+   "ad": "Langflow",
+   "kategori": "AI/ML",
+   "aciklama": "Visual builder for AI agents and RAG workflows — drag-and-drop, Python-extensible, OpenAI/Ollama compatible.",
+   "image": "langflowai/langflow:1.11.5",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/app/langflow",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 7860,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "LANGFLOW_HOST": "0.0.0.0",
+     "LANGFLOW_PORT": "7860",
+     "LANGFLOW_CONFIG_DIR": "/app/langflow",
+     "LANGFLOW_AUTO_LOGIN": "true"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 244,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "lobe-chat",
+   "ad": "Lobe Chat",
+   "kategori": "AI/ML",
+   "aciklama": "Polished open-source AI chat UI (OpenAI/Ollama/Claude compatible). Chats live in the browser — no server storage needed.",
+   "image": "lobehub/lobe-chat:1.143.3",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 5,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3210,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "ACCESS_CODE": "kaptan",
+     "OPENAI_API_KEY": "",
+     "OPENAI_PROXY_URL": ""
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 21,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "weaviate",
+   "ad": "Weaviate",
+   "kategori": "Database",
+   "aciklama": "Open-source vector database for semantic search and RAG. REST + gRPC, anonymous access on by default.",
+   "image": "cr.weaviate.io/semitechnologies/weaviate:1.28.2",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "volume_mount_path": "/var/lib/weaviate",
+    "gpu_type": "none",
+    "args": [
+     "--host",
+     "0.0.0.0",
+     "--port",
+     "8080",
+     "--scheme",
+     "http"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8080,
+      "protocol": "TCP"
+     },
+     {
+      "name": "grpc",
+      "containerPort": 50051,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "PERSISTENCE_DATA_PATH": "/var/lib/weaviate",
+     "DEFAULT_VECTORIZER_MODULE": "none",
+     "ENABLE_MODULES": "",
+     "AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED": "true",
+     "QUERY_DEFAULTS_LIMIT": "25",
+     "CLUSTER_HOSTNAME": "node1"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 39,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "metabase",
+   "ad": "Metabase",
+   "kategori": "Database",
+   "aciklama": "Open-source business intelligence — dashboards, questions, and SQL over your data. No-code analytics.",
+   "image": "metabase/metabase:v0.63.15.1",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/metabase-data",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "MB_DB_FILE": "/metabase-data/metabase.db",
+     "MB_JETTY_HOST": "0.0.0.0"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 156,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "chroma",
+   "ad": "Chroma",
+   "kategori": "Database",
+   "aciklama": "Open-source embedding/vector database for AI apps — simple REST API, persistent on a volume.",
+   "image": "chromadb/chroma:latest",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 15,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "IS_PERSISTENT": "TRUE",
+     "PERSIST_DIRECTORY": "/data",
+     "ANONYMIZED_TELEMETRY": "FALSE"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 38,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "uptime-kuma",
+   "ad": "Uptime Kuma",
+   "kategori": "Development",
+   "aciklama": "Self-hosted uptime monitoring with a clean dashboard and status pages. Note: monitors reset on restart — Kuma's SQLite needs a local disk, not the NFS volume backend.",
+   "image": "louislam/uptime-kuma:2",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3001,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 116,
+    "sku": "cpu.std-2"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "pocketbase",
+   "ad": "PocketBase",
+   "kategori": "Development",
+   "aciklama": "Open-source backend in one file — SQLite DB, auth, file storage, and an admin dashboard. Great for MVPs.",
+   "image": "ghcr.io/muchobien/pocketbase:latest",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 5,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "volume_mount_path": "/pb_data",
+    "gpu_type": "none",
+    "args": [
+     "serve",
+     "--http=0.0.0.0:8090"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8090,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 20,
+    "sku": "cpu.std-1"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "excalidraw",
+   "ad": "Excalidraw",
+   "kategori": "Development",
+   "aciklama": "Virtual hand-drawn style whiteboard for diagrams and sketches. Static app, no database.",
+   "image": "excalidraw/excalidraw:latest",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 5,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 80,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 25,
+    "sku": "cpu.std-1"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "directus",
+   "ad": "Directus",
+   "kategori": "Database",
+   "aciklama": "Instant no-code data platform / headless CMS over any SQL database, with a polished admin app and REST/GraphQL APIs.",
+   "image": "directus/directus:12.3.1",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 3,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 15,
+    "volume_type": "persistent",
+    "volume_mount_path": "/directus/database",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8055,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "KEY": "change-me-to-a-random-key",
+     "SECRET": "change-me-to-a-random-secret",
+     "DB_CLIENT": "sqlite3",
+     "DB_FILENAME": "/directus/database/data.db",
+     "ADMIN_EMAIL": "admin@example.com",
+     "ADMIN_PASSWORD": "{{generate.password}}",
+     "WEBSOCKETS_ENABLED": "true"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "ghost",
+   "ad": "Ghost",
+   "kategori": "Development",
+   "aciklama": "Modern open-source publishing platform / blog with a clean editor. SQLite by default; point database__* at MySQL for production.",
+   "image": "ghost:5-alpine",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 15,
+    "volume_type": "persistent",
+    "volume_mount_path": "/var/lib/ghost/content",
+    "gpu_type": "none",
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 2368,
+      "protocol": "TCP"
+     }
+    ],
+    "environment": {
+     "url": "http://localhost:2368",
+     "NODE_ENV": "development",
+     "database__client": "sqlite3",
+     "database__connection__filename": "/var/lib/ghost/content/data/ghost.db"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "litellm-gateway",
+   "ad": "LiteLLM Gateway",
+   "kategori": "AI/ML",
+   "aciklama": "vLLM kopyalarının önüne OpenAI uyumlu tek adres: kullanıcı başına sanal anahtar, token/dakika tavanı, bütçe ve harcama kaydı. Postgres + Redis otomatik kurulur.",
+   "image": "ghcr.io/berriai/litellm:v1.90.2",
+   "config": {
+    "cpu_cores": 6,
+    "memory_gb": 8,
+    "container_storage_gb": 6,
+    "volume_storage_gb": 0,
+    "volume_type": "temporary",
+    "gpu_type": "none",
+    "command": [
+     "sh",
+     "-lc",
+     "apk add --no-cache libatomic >/dev/null 2>&1; : \"${POSTGRES_PASSWORD:?not set - attach the database env-group to this pod}\"; export DATABASE_URL=\"postgresql://${POSTGRES_USER:-litellm}:${POSTGRES_PASSWORD}@${LITELLM_DB_HOST}:5432/${POSTGRES_DB:-litellm}\"; cd /app && prisma db push --schema=./schema.prisma --accept-data-loss --skip-generate; exec litellm --config /app/proxy_server_config.yaml --port 4000 --num_workers 4"
+    ],
+    "environment": {
+     "DISABLE_SCHEMA_UPDATE": "true",
+     "LITELLM_MASTER_KEY": "sk-{{generate.hex:24}}"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 4000,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 4000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true,
+    "dependencies": [
+     {
+      "key": "LITELLM_DB",
+      "kind": "postgres",
+      "port": 5432,
+      "secret": true,
+      "env": {
+       "LITELLM_DB_HOST": "{{dep.LITELLM_DB.host}}"
+      },
+      "provision": {
+       "image": "postgres:16-alpine",
+       "ports": [
+        {
+         "container_port": 5432
+        }
+       ],
+       "env": {
+        "POSTGRES_USER": "litellm",
+        "POSTGRES_PASSWORD": "{{generate.password}}",
+        "POSTGRES_DB": "litellm",
+        "PGDATA": "/var/lib/postgresql/data/pgdata"
+       },
+       "volume": {
+        "size": "20Gi",
+        "mount_path": "/var/lib/postgresql/data"
+       }
+      }
+     },
+     {
+      "key": "LITELLM_REDIS",
+      "kind": "generic",
+      "port": 6379,
+      "secret": false,
+      "env": {
+       "REDIS_HOST": "{{dep.LITELLM_REDIS.host}}",
+       "REDIS_PORT": "6379"
+      },
+      "provision": {
+       "image": "redis:7-alpine",
+       "ports": [
+        {
+         "container_port": 6379
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "test": {
+    "durum": "BAGIMLI"
+   },
+   "notlar": [
+    "Ayrı Postgres pod'u ister. Panel şablonunun komutu şu an bozuk (prisma tabloları kuramıyor) ve PROXY_BASE_URL eksik. Çalışan kurulum: reference/donusturme.md → \"Örnek: LiteLLM + Postgres\".",
+    "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "vllm-router",
+   "ad": "vLLM Router (production-stack)",
+   "kategori": "AI/ML",
+   "aciklama": "vLLM kopyaları arasında oturum/yük farkında yönlendirme. Aynı kullanıcıyı hep aynı kopyaya göndererek ön ek önbelleğini korur — ölçüldü: %99,8'e karşı %95,0 isabet.",
+   "image": "lmcache/lmstack-router:0.1.13.dev20-g58a093595.d20260818",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 4,
+    "volume_storage_gb": 0,
+    "volume_type": "temporary",
+    "gpu_type": "none",
+    "command": [
+     "/opt/venv/bin/vllm-router"
+    ],
+    "args": [
+     "--host",
+     "0.0.0.0",
+     "--port",
+     "8000",
+     "--service-discovery",
+     "static",
+     "--static-backends",
+     "http://qwen-r1-svc.NAMESPACE.svc.cluster.local:8000,http://qwen-r2-svc.NAMESPACE.svc.cluster.local:8000",
+     "--static-models",
+     "Qwen/Qwen3.8-27B-FP8,Qwen/Qwen3.8-27B-FP8",
+     "--routing-logic",
+     "session",
+     "--session-key",
+     "x-user-id",
+     "--engine-stats-interval",
+     "10",
+     "--log-stats"
+    ],
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8000,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 8000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "BAGIMLI"
+   },
+   "notlar": [
+    "Arkasında çalışan vLLM pod'ları ister; args içindeki NAMESPACE ve pod adlarını kendi değerlerinle değiştir.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "custom",
+   "ad": "Custom",
+   "kategori": "Custom",
+   "aciklama": "Deploy any container image",
+   "image": "alpine:3.24.1",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 1,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "sleep",
+     "infinity"
+    ],
+    "read_only_root_filesystem": true,
+    "create_service": false
+   },
+   "test": {
+    "durum": "CALISTI",
+    "hazir_sn": 19,
+    "sku": "cpu.std-1"
+   },
+   "notlar": []
+  },
+  {
+   "slug": "multica-db",
+   "ad": "Multica veritabani (pgvector)",
+   "kategori": "Database",
+   "aciklama": "Postgres with pgvector, the store Multica's backend expects. Plain postgres:15 is not enough — the schema creates a vector extension.",
+   "image": "pgvector/pgvector:pg17",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 20,
+    "volume_type": "persistent",
+    "volume_mount_path": "/var/lib/postgresql/data",
+    "gpu_type": "none",
+    "environment": {
+     "POSTGRES_DB": "multica",
+     "POSTGRES_USER": "multica",
+     "POSTGRES_PASSWORD": "{{generate.password}}",
+     "PGDATA": "/var/lib/postgresql/data/pgdata"
+    },
+    "ports": [
+     {
+      "name": "postgres",
+      "containerPort": 5432,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": false
+   },
+   "test": {
+    "durum": "BAGIMLI"
+   },
+   "notlar": [
+    "Panelin çok bileşenli \"Multica\" tarifinin parçası."
+   ]
+  },
+  {
+   "slug": "multica-api",
+   "ad": "Multica API (backend)",
+   "kategori": "AI/ML",
+   "aciklama": "Multica's Go backend: issues, agents, squads and the WebSocket push channel. In-cluster only — the web front end talks to it.",
+   "image": "ghcr.io/multica-ai/multica-backend:latest",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "environment": {
+     "DATABASE_URL": "",
+     "PORT": "8080",
+     "JWT_SECRET": "{{generate.hex:48}}",
+     "APP_ENV": "production",
+     "ALLOW_SIGNUP": "true",
+     "FRONTEND_ORIGIN": "",
+     "CORS_ALLOWED_ORIGINS": "",
+     "MULTICA_APP_URL": "",
+     "MULTICA_ENTITLEMENT_POLICY_ENABLED": "false",
+     "MULTICA_SUBSCRIPTION_CAPACITY_ENABLED": "false"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 8080,
+      "protocol": "TCP"
+     }
+    ],
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": false
+   },
+   "test": {
+    "durum": "BAGIMLI"
+   },
+   "notlar": [
+    "Panelin çok bileşenli \"Multica\" tarifinin parçası; tek başına açılmaz."
+   ]
+  },
+  {
+   "slug": "multica-web",
+   "ad": "Multica arayuzu",
+   "kategori": "AI/ML",
+   "aciklama": "Multica's Next.js front end — the issue board, agents and chat. This is the only piece exposed through the pod relay.",
+   "image": "ghcr.io/multica-ai/multica-web:latest",
+   "config": {
+    "cpu_cores": 1,
+    "memory_gb": 2,
+    "container_storage_gb": 10,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "environment": {
+     "HOSTNAME": "0.0.0.0",
+     "REMOTE_API_URL": ""
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3000,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 3000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true
+   },
+   "test": {
+    "durum": "BAGIMLI"
+   },
+   "notlar": [
+    "Panelin çok bileşenli \"Multica\" tarifinin parçası; tek başına açılmaz.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "multica-runtime",
+   "ad": "Multica calistirici (ajan)",
+   "kategori": "AI/ML",
+   "aciklama": "The machine Multica's agents actually run on: Claude Code + the Multica CLI daemon. Point it at a bridge and your agents run on your own model.",
+   "image": "ubuntu:24.04",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 20,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "/etc/multica-runtime-bootstrap.sh"
+    ],
+    "files": [
+     {
+      "path": "/etc/multica-runtime-bootstrap.sh",
+      "content": "#!/usr/bin/env bash\nset -e\nexec > >(tee -a /var/log/multica-runtime.log) 2>&1\n\necho \"=== 1/4 paketler ===\"\napt-get update -qq\napt-get install -y -qq curl ca-certificates git python3 python3-pip tar jq >/dev/null\n\necho \"=== 2/4 Claude Code ===\"\nPKG=@anthropic-ai/claude-code-linux-x64\nVER=$(curl -fsSL \"https://registry.npmjs.org/${PKG}/latest\"   | python3 -c 'import sys,json;print(json.load(sys.stdin)[\"version\"])')\ncurl -fsSL -o /tmp/cc.tgz \"https://registry.npmjs.org/${PKG}/-/claude-code-linux-x64-${VER}.tgz\"\nmkdir -p /opt/claude-code && tar xzf /tmp/cc.tgz -C /opt/claude-code && rm -f /tmp/cc.tgz\nchmod +x /opt/claude-code/package/claude\nln -sf /opt/claude-code/package/claude /usr/local/bin/claude\necho \"claude ${VER} hazir\"\n\necho \"=== 3/4 Multica CLI + ajan kullanicisi ===\"\ncurl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash\nid agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent\nmkdir -p /workspace && chown -R agent:agent /workspace\n\n{\n  echo '# pod acilisinda yazildi'\n  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL ANTHROPIC_SMALL_FAST_MODEL            MAX_THINKING_TOKENS CLAUDE_CODE_MAX_OUTPUT_TOKENS MULTICA_SERVER_URL MULTICA_APP_URL            DISABLE_TELEMETRY DISABLE_AUTOUPDATER DISABLE_ERROR_REPORTING; do\n    val=\"$(printenv \"$v\" || true)\"\n    [ -n \"$val\" ] && printf 'export %s=%q\n' \"$v\" \"$val\"\n  done\n} > /etc/profile.d/multica-agent.sh\nchmod 644 /etc/profile.d/multica-agent.sh\ngrep -q multica-agent.sh /home/agent/.bashrc 2>/dev/null   || echo '. /etc/profile.d/multica-agent.sh' >> /home/agent/.bashrc\n\necho \"=== 4/4 daemon ===\"\nsu - agent -c \"multica config set server_url '${MULTICA_SERVER_URL}'\"\nsu - agent -c \"multica config set app_url    '${MULTICA_APP_URL}'\"\nif [ -n \"${MULTICA_TOKEN}\" ]; then\n  su - agent -c \"multica login --token '${MULTICA_TOKEN}' && multica daemon start\"\n  sleep 3\n  su - agent -c \"multica daemon status\"\nelse\n  echo \"MULTICA_TOKEN bos - once arayuzden giris yapip Ayarlar > API Tokens'tan\"\n  echo \"bir anahtar uretin, sonra bu pod'un terminalinde:\"\n  echo \"  su - agent\"\n  echo \"  multica login --token <ANAHTAR>\"\n  echo \"  multica daemon start\"\nfi\n\necho \"=== hazir ===\"\nexec sleep infinity\n"
+     }
+    ],
+    "environment": {
+     "MULTICA_SERVER_URL": "",
+     "MULTICA_APP_URL": "",
+     "MULTICA_TOKEN": "",
+     "ANTHROPIC_BASE_URL": "",
+     "ANTHROPIC_AUTH_TOKEN": "",
+     "ANTHROPIC_MODEL": "claude-sonnet-4-5",
+     "ANTHROPIC_SMALL_FAST_MODEL": "claude-sonnet-4-5",
+     "MAX_THINKING_TOKENS": "0",
+     "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "16000",
+     "DISABLE_TELEMETRY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "DISABLE_ERROR_REPORTING": "1"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": false,
+    "expose_ingress": false,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "BAGIMLI"
+   },
+   "notlar": [
+    "Panelin çok bileşenli \"Multica\" tarifinin parçası."
+   ]
+  },
+  {
+   "slug": "claude-code",
+   "ad": "Claude Code (kendi modelinizle)",
+   "kategori": "AI/ML",
+   "aciklama": "Terminal coding agent pointed at your own model instead of Anthropic. Use the Atolye recipe to wire the bridge automatically.",
+   "image": "ubuntu:24.04",
+   "config": {
+    "cpu_cores": 2,
+    "memory_gb": 4,
+    "container_storage_gb": 20,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "/etc/claude-code-bootstrap.sh"
+    ],
+    "files": [
+     {
+      "path": "/etc/claude-code-bootstrap.sh",
+      "content": "#!/usr/bin/env bash\nset -e\n\n# Written BEFORE the install, not after: the pod reports Running while this\n# script is still fetching, and a terminal opened in those ~30 seconds used to\n# say only 'claude: command not found'. Now it lands in the workspace and says\n# what is happening.\n#\n# NOT /root/.bashrc: the container runs as uid 0 but with HOME=/home/kaptan, so\n# that file is never read. Resolve HOME at run time or the lines land nowhere.\nmkdir -p /workspace\n\nRC=\"${HOME:-/root}/.bashrc\"\nmkdir -p \"$(dirname \"$RC\")\"\ngrep -q 'cd /workspace' \"$RC\" 2>/dev/null || cat >> \"$RC\" <<'BRC'\n\ncase $- in *i*)\n  cd /workspace 2>/dev/null || true\n  command -v claude >/dev/null 2>&1 \\\n    || echo \"Claude Code kuruluyor (~30 sn). Bitince bu satir kaybolur, claude yazabilirsiniz.\"\n  ;;\nesac\nBRC\n\n# The npm package @anthropic-ai/claude-code is only a 26 KB launcher; the real\n# program lives in the platform package and is a self-contained ELF binary that\n# needs no Node runtime. Resolve \"latest\" at boot so the template does not pin a\n# version that goes stale.\nPKG=@anthropic-ai/claude-code-linux-x64\n\napt-get update -qq\napt-get install -y -qq curl ca-certificates git python3 tar >/dev/null\n\nVER=$(curl -fsSL \"https://registry.npmjs.org/${PKG}/latest\" \\\n  | python3 -c 'import sys,json;print(json.load(sys.stdin)[\"version\"])')\n\ncurl -fsSL -o /tmp/cc.tgz \\\n  \"https://registry.npmjs.org/${PKG}/-/claude-code-linux-x64-${VER}.tgz\"\n\nmkdir -p /opt/claude-code\ntar xzf /tmp/cc.tgz -C /opt/claude-code\nrm -f /tmp/cc.tgz\nchmod +x /opt/claude-code/package/claude\nln -sf /opt/claude-code/package/claude /usr/local/bin/claude\n\n# Claude Code refuses --dangerously-skip-permissions while running as root,\n# so the agent gets an unprivileged user and a workspace of its own.\nid dev >/dev/null 2>&1 || useradd -m -s /bin/bash dev\nchown -R dev:dev /workspace\n\n# `su - dev` starts a LOGIN shell, which builds its environment from scratch —\n# every ANTHROPIC_* variable set on the container is gone by the time the agent\n# runs, and Claude Code answers \"Not logged in / Please run /login\". Re-export\n# them for login shells (and for the non-login interactive case via .bashrc).\n{\n  echo '# generated at container start by claude-code-bootstrap'\n  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_MODEL            ANTHROPIC_SMALL_FAST_MODEL DISABLE_TELEMETRY DISABLE_AUTOUPDATER            DISABLE_ERROR_REPORTING; do\n    val=\"$(printenv \"$v\" || true)\"\n    # %q is bash's own shell-quoting. Hand-rolled sed quoting does not survive\n    # the trip through this template literal — the backslashes are eaten and a\n    # value containing a quote emits ''' , which breaks the generated file.\n    [ -n \"$val\" ] && printf 'export %s=%q\n' \"$v\" \"$val\"\n  done\n} > /etc/profile.d/claude-code.sh\nchmod 644 /etc/profile.d/claude-code.sh\ngrep -q claude-code.sh /home/dev/.bashrc 2>/dev/null   || echo '. /etc/profile.d/claude-code.sh' >> /home/dev/.bashrc\n\necho \"Claude Code ${VER} hazir.\"\necho \"Terminali acip dogrudan 'claude' yazabilirsiniz.\"\necho \"Sormadan calistirmak icin (--dangerously-skip-permissions): once 'su - dev'.\"\nexec sleep infinity\n"
+     }
+    ],
+    "environment": {
+     "ANTHROPIC_BASE_URL": "",
+     "ANTHROPIC_AUTH_TOKEN": "",
+     "ANTHROPIC_MODEL": "claude-sonnet-4-5",
+     "ANTHROPIC_SMALL_FAST_MODEL": "claude-sonnet-4-5",
+     "MAX_THINKING_TOKENS": "0",
+     "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "16000",
+     "DISABLE_TELEMETRY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "DISABLE_ERROR_REPORTING": "1"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": false,
+    "expose_ingress": false,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister."
+   ]
+  },
+  {
+   "slug": "litellm-bridge",
+   "ad": "LiteLLM Bridge (Anthropic -> OpenAI)",
+   "kategori": "AI/ML",
+   "aciklama": "Stateless LiteLLM that exposes /v1/messages so Anthropic-format clients (Claude Code) can talk to an OpenAI-compatible model. No database, no key management.",
+   "image": "ghcr.io/berriai/litellm:v1.90.2",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 6,
+    "container_storage_gb": 6,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "command": [
+     "sh",
+     "-lc",
+     "exec litellm --config /app/proxy_server_config.yaml --port 4000"
+    ],
+    "environment": {
+     "DISABLE_SCHEMA_UPDATE": "true",
+     "LITELLM_MASTER_KEY": "sk-{{generate.hex:24}}"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 4000,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 4000,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": false,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister.",
+    "Şablon 6 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur."
+   ]
+  },
+  {
+   "slug": "freetoken",
+   "ad": "FreeToken (MoE, 1× MIG)",
+   "kategori": "AI/ML",
+   "aciklama": "Run a MoE model that does NOT fit in VRAM: experts stay in host RAM, a hot-expert LRU cache lives on the GPU and the rest streams over PCIe. Measured on a 1g.18gb slice with Qwen3.6-35B-A3B-FP8 — ~2-3x vLLM and ~17-24x Ollama on the same slice, same model, same script. Serves OpenAI (/v1/chat/completions) AND Anthropic (/v1/messages) on one port. POINTLESS for a model that already fits: there the offload machinery is pure overhead. FIRST BOOT IS SLOW — measured ~37 min (model download + Triton JIT); the HF and Triton caches sit on the volume so later boots are ~2 min.",
+   "image": "ubuntu:24.04",
+   "config": {
+    "cpu_cores": 24,
+    "memory_gb": 120,
+    "container_storage_gb": 40,
+    "volume_storage_gb": 200,
+    "volume_type": "persistent",
+    "volume_mount_path": "/data",
+    "gpu_type": "mig",
+    "mig_profile": "1g.18gb",
+    "mig_count": 1,
+    "command": [
+     "bash",
+     "/etc/freetoken-bootstrap.sh"
+    ],
+    "files": [
+     {
+      "path": "/etc/freetoken-bootstrap.sh",
+      "content": "#!/usr/bin/env bash\nset -e\nexec > >(tee -a /var/log/freetoken.log) 2>&1\n\nmkdir -p /data/hf /data/triton /data/uv /workspace\n\necho \"=== 1/4 paketler ===\"\napt-get update -qq\napt-get install -y -qq curl ca-certificates git python3 python3-venv python3-dev \\\n                      build-essential ninja-build >/dev/null\n\necho \"=== 2/4 CUDA 13 (FreeToken r580+ / CUDA 13 istiyor) ===\"\ncurl -fsSL -o /tmp/cuda-keyring.deb \\\n  https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb\ndpkg -i /tmp/cuda-keyring.deb\nrm -f /tmp/cuda-keyring.deb\napt-get update -qq\napt-get install -y -qq cuda-toolkit-13-0 >/dev/null\nexport PATH=/usr/local/cuda-13.0/bin:$PATH\n\necho \"=== 3/4 FreeToken ===\"\ncurl -LsSf https://astral.sh/uv/install.sh | sh\nexport PATH=$HOME/.local/bin:$PATH\nuv venv /opt/ft-venv\nuv pip install --python /opt/ft-venv/bin/python \"freetoken[accel]\"\n/opt/ft-venv/bin/ft --version\n\necho \"=== 4/4 sunucu ===\"\necho \"Ilk acilista model indirmesi + Triton JIT derlemesi yarim saati bulabilir.\"\necho \"O sure boyunca /v1/models 200 doner ama istekler 503 alir; hazir olma isareti\"\necho \"logdaki 'API server is ready to serve' satiridir.\"\nexec /opt/ft-venv/bin/ft serve \\\n  --model \"$FT_MODEL\" \\\n  --host 0.0.0.0 \\\n  --port \"$FT_PORT\" \\\n  --kv-reserve-tokens \"$FT_KV_RESERVE_TOKENS\"\n"
+     }
+    ],
+    "environment": {
+     "FT_MODEL": "Qwen/Qwen3.6-35B-A3B-FP8",
+     "FT_PORT": "1919",
+     "FT_KV_RESERVE_TOKENS": "262144",
+     "HF_HOME": "/data/hf",
+     "TRITON_CACHE_DIR": "/data/triton",
+     "UV_CACHE_DIR": "/data/uv"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 1919,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 1919,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister.",
+    "200 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  },
+  {
+   "slug": "pi-coding-agent",
+   "ad": "Pi (kendi modelinizle)",
+   "kategori": "AI/ML",
+   "aciklama": "Terminal coding agent that brings its own agent loop and speaks an OpenAI-compatible endpoint directly — no LiteLLM bridge, unlike Claude Code. Two JSON files and one npm package. Pi has NO built-in permission system: it runs with the full rights of its user, so the pod IS the sandbox. Use the Atolye recipe to have the endpoint, key and model filled in for you.",
+   "image": "ubuntu:24.04",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 25,
+    "volume_storage_gb": 10,
+    "volume_type": "persistent",
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "/etc/pi-bootstrap.sh"
+    ],
+    "files": [
+     {
+      "path": "/etc/pi-bootstrap.sh",
+      "content": "#!/usr/bin/env bash\nset -e\nexec > >(tee -a /var/log/pi-agent.log) 2>&1\n\nmkdir -p /workspace\n\necho \"=== 1/3 Node 24 ===\"\napt-get update -qq\napt-get install -y -qq curl ca-certificates git python3 >/dev/null\ncurl -fsSL https://deb.nodesource.com/setup_24.x | bash -\napt-get install -y -qq nodejs >/dev/null\n\necho \"=== 2/3 Pi ===\"\n# --ignore-scripts is Pi's own recommendation: it needs no lifecycle scripts.\nnpm install -g --ignore-scripts @earendil-works/pi-coding-agent\nPI_DIR=/usr/lib/node_modules/@earendil-works/pi-coding-agent\nPI_VER=$(node -p \"require('$PI_DIR/package.json').version\" 2>/dev/null || echo \"\")\n# A global install leaves a standalone bundle, and BACKGROUND SUB-AGENTS then look\n# for @earendil-works/pi-server inside the global package folder, do not find it,\n# and Pi quietly does the whole job alone instead (\"Background children require pi\n# installed as the npm package\"). Putting the two packages there is the fix.\nif [ -n \"$PI_VER\" ]; then\n  ( cd \"$PI_DIR\" && npm install --no-save --ignore-scripts \\\n      \"@earendil-works/pi-server@$PI_VER\" \"@earendil-works/pi-client@$PI_VER\" >/dev/null ) \\\n    || echo \"UYARI: alt ajan paketleri kurulamadi - arka plan alt ajanlari calismayacak.\"\nfi\npi --version || true\n\necho \"=== 3/3 yapilandirma ===\"\nPI_CFG_DIR=\"${HOME:-/root}/.pi/agent\"\nmkdir -p \"$PI_CFG_DIR\"\nexport PI_CFG_DIR\npython3 <<'PYEOF'\nimport json, os\n\ncfg = os.environ[\"PI_CFG_DIR\"]\nmodels = [m.strip() for m in os.environ.get(\"PI_MODELS\", \"\").split(\",\") if m.strip()]\nif not models:\n    models = [\"Qwen/Qwen3.8-27B-FP8\"]\n\ndoc = {\n    \"providers\": {\n        \"kaptan\": {\n            \"baseUrl\": os.environ.get(\"PI_BASE_URL\", \"\"),\n            \"api\": \"openai-completions\",\n            \"apiKey\": os.environ.get(\"PI_API_KEY\", \"\"),\n            \"compat\": {\n                \"supportsDeveloperRole\": False,\n                \"supportsReasoningEffort\": False,\n            },\n            \"models\": [{\"id\": m} for m in models],\n        }\n    }\n}\nwith open(os.path.join(cfg, \"models.json\"), \"w\") as f:\n    json.dump(doc, f, indent=2)\nwith open(os.path.join(cfg, \"settings.json\"), \"w\") as f:\n    json.dump({\"defaultModel\": \"kaptan/\" + models[0]}, f, indent=2)\nprint(\"models.json + settings.json yazildi:\", cfg)\nPYEOF\n\nif [ -z \"$PI_API_KEY\" ]; then\n  echo \"UYARI: PI_API_KEY bos. Panelde LLM sayfasindan bir anahtar uretip\"\n  echo \"       $PI_CFG_DIR/models.json icindeki apiKey alanina yazin.\"\nfi\n\necho \"Hazir. Dogrulama: pi --list-models\"\necho \"Etkilesimli oturum: pi   ·   tek seferlik is: pi -p 'yapilacak is'\"\nexec sleep infinity\n"
+     }
+    ],
+    "environment": {
+     "PI_BASE_URL": "",
+     "PI_API_KEY": "",
+     "PI_MODELS": "Qwen/Qwen3.8-27B-FP8"
+    },
+    "read_only_root_filesystem": false,
+    "create_service": false,
+    "expose_ingress": false,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister.",
+    "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur."
+   ]
+  },
+  {
+   "slug": "paperclip",
+   "ad": "Paperclip (ajan sirketi)",
+   "kategori": "AI/ML",
+   "aciklama": "Agent-orchestration board: an org chart, roles, goals, budgets, approvals and cost tracking over ready-made runners (here: Claude Code). One pod is enough — Paperclip runs an embedded Postgres. Opens ready to use: no invite link, no login and no runner form — the first boot starts Paperclip in its trusted-local mode behind an nginx front and seeds one company plus a CEO agent already wired to your model. The runner needs an Anthropic-format endpoint, so use the Atolye recipe to get the LiteLLM bridge wired automatically.",
+   "image": "ubuntu:24.04",
+   "config": {
+    "cpu_cores": 4,
+    "memory_gb": 8,
+    "container_storage_gb": 25,
+    "volume_storage_gb": 0,
+    "gpu_type": "none",
+    "command": [
+     "bash",
+     "/etc/paperclip-bootstrap.sh"
+    ],
+    "files": [
+     {
+      "path": "/etc/paperclip-bootstrap.sh",
+      "content": "#!/usr/bin/env bash\nset -e\nexec > >(tee -a /var/log/paperclip.log) 2>&1\n\n# Paperclip'in kendi sihirbazi (davet baglantisi -> hesap -> sirket -> kosucuyu elle\n# ayarla) bu pod'da HIC kosmuyor. Sebebi olculdu: o akis 'authenticated' moda ait, ve\n# o mod bir relay arkasinda dort ayri duvar cikariyordu -- izinli-adres 403'u, kaydin\n# icine yazilan davet baglantisi, elle doldurulan kosucu formu ve her cagriyi bastan\n# cozen npx. Asagisi bunlarin hicbirine girmiyor.\nPC_APP_PORT=3101\nPC_PUBLIC_PORT=\"${PAPERCLIP_PORT:-3100}\"\n\necho \"=== 1/6 Node 24 + nginx ===\"\n# node:24 imaji bu kumede bitmiyor; ubuntu node'lara zaten cekilmis durumda.\napt-get update -qq\napt-get install -y -qq curl ca-certificates git python3 tar nginx >/dev/null\ncurl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null\napt-get install -y -qq nodejs >/dev/null\nnode --version\n\necho \"=== 2/6 Claude Code ===\"\nPKG=@anthropic-ai/claude-code-linux-x64\nVER=$(curl -fsSL \"https://registry.npmjs.org/${PKG}/latest\" \\\n  | python3 -c 'import sys,json;print(json.load(sys.stdin)[\"version\"])')\ncurl -fsSL -o /tmp/cc.tgz \"https://registry.npmjs.org/${PKG}/-/claude-code-linux-x64-${VER}.tgz\"\nmkdir -p /opt/claude-code && tar xzf /tmp/cc.tgz -C /opt/claude-code && rm -f /tmp/cc.tgz\nchmod +x /opt/claude-code/package/claude\nln -sf /opt/claude-code/package/claude /usr/local/bin/claude\necho \"claude ${VER} hazir\"\n\necho \"=== 3/6 ayricaliksiz kullanici ===\"\n# Claude Code root'ta --dangerously-skip-permissions'i reddediyor, o yuzden 'dev'.\n# 'su - dev' bir GIRIS kabugu ve konteyner env'ini siliyor, o yuzden /etc/profile.d.\nid dev >/dev/null 2>&1 || useradd -m -s /bin/bash dev\nmkdir -p /workspace && chown -R dev:dev /workspace\n# Claude Code'un ilk-kosum durumunu (~/.claude.json) ONCEDEN YAZMIYORUZ: olculdu,\n# dosya ve ~/.claude dizini tamamen silinmis halde de kosum basarili -- Claude Code\n# onlari kendisi kuruyor. Etkilesimsiz alt surecte ilk-kosum sorusu asilmiyor.\n{\n  echo '# pod acilisinda yazildi'\n  for v in ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_MODEL \\\n           ANTHROPIC_SMALL_FAST_MODEL MAX_THINKING_TOKENS CLAUDE_CODE_MAX_OUTPUT_TOKENS \\\n           GH_TOKEN PAPERCLIP_TELEMETRY_DISABLED DO_NOT_TRACK \\\n           DISABLE_TELEMETRY DISABLE_AUTOUPDATER DISABLE_ERROR_REPORTING; do\n    val=\"$(printenv \"$v\" || true)\"\n    [ -n \"$val\" ] && printf 'export %s=%q\\n' \"$v\" \"$val\"\n  done\n  # Paperclip'i local_trusted'a kilitleyen dort ayar. local_trusted ZORUNLU olarak\n  # loopback bind istiyor (shared/network-bind.js: \"local_trusted requires\n  # server.bind=loopback\"), o yuzden onune nginx giriyor.\n  echo 'export PAPERCLIP_DEPLOYMENT_MODE=local_trusted'\n  echo 'export PAPERCLIP_DEPLOYMENT_EXPOSURE=private'\n  echo 'export PAPERCLIP_BIND=loopback'\n  echo 'export PAPERCLIP_OPEN_ON_LISTEN=false'\n  echo 'export HOST=127.0.0.1'\n  printf 'export PORT=%s\\n' \"$PC_APP_PORT\"\n} > /etc/profile.d/paperclip-agent.sh\nchmod 644 /etc/profile.d/paperclip-agent.sh\ngrep -q paperclip-agent.sh /home/dev/.bashrc 2>/dev/null \\\n  || echo '. /etc/profile.d/paperclip-agent.sh' >> /home/dev/.bashrc\n\necho \"=== 4/6 paperclipai (npx DEGIL, global kurulum) ===\"\n# Eski acilis her CLI cagrisini 'npx --yes paperclipai' ile yapiyordu ve npx paketi\n# HER cagrida yeniden cozuyor -- 2 vCPU'lu bir pod'da 13 dakikadan fazla olculmustu,\n# ve acilis boyunca birden fazla cagri var. Bir kez global kurulunca sonraki her\n# cagri aninda donuyor.\nnpm install -g paperclipai --no-audit --no-fund >/dev/null 2>&1\nsu - dev -c \"paperclipai --version\"\n\necho \"=== 5/6 nginx on yuz (0.0.0.0:$PC_PUBLIC_PORT -> 127.0.0.1:$PC_APP_PORT) ===\"\n# Bu proxy iki isi birden yapiyor. Birincisi loopback'i disari acmak. Ikincisi ve\n# daha onemlisi: Paperclip artik yalnizca 'Host: localhost' goruyor. Eski acilisin\n# en buyuk derdi buydu -- Paperclip kendisine soylenmemis her Host'a 403 \"This\n# hostname is not allowed\" donuyor, relay ise yukari akisa pod'un KENDI ingress\n# adini gonderiyor (deploy/pod-relay/relay.py), ve o ad konteynerin icinden\n# hesaplanamiyor. Host yeniden yazilinca 403 ve onu cozmek icin yazilmis butun\n# ogrenme/yeniden-baslatma makinesi tumuyle gereksizlesiyor. OLCULDU: uydurulmus bir\n# relay adiyla gelen istek de 200 donuyor.\ncat > /etc/nginx/conf.d/paperclip-upgrade.conf <<'MAP'\nmap $http_upgrade $connection_upgrade { default upgrade; '' close; }\nMAP\ncat > /etc/nginx/sites-available/default <<NGINX\nserver {\n  listen $PC_PUBLIC_PORT default_server;\n  client_max_body_size 200m;\n  location / {\n    proxy_pass http://127.0.0.1:$PC_APP_PORT;\n    proxy_http_version 1.1;\n    proxy_set_header Host localhost;\n    # Host'u yeniden yazmak YETMIYOR ve bu olculdu. Paperclip'in izinli-adres kontrolu\n    # (server/middleware/private-hostname-guard.js) ONCE x-forwarded-host'a bakiyor:\n    #   const raw = forwardedHost || hostHeader\n    # ingress-nginx o basligi gercek adla ekliyor, yani Host duzeltilse bile guard\n    # forwarded degeri gorup 403 donuyor. Pod icinden duz bir curl'de bu baslik\n    # olmadigi icin test 200 verir ve kusuru GIZLER -- ilk dogrulamam tam bu yuzden\n    # temiz gorundu. Uc basligi birlikte sabitlemek gerekiyor.\n    proxy_set_header X-Forwarded-Host localhost;\n    proxy_set_header X-Forwarded-Server localhost;\n    proxy_set_header Upgrade \\$http_upgrade;\n    proxy_set_header Connection \\$connection_upgrade;\n    proxy_set_header X-Forwarded-Proto \\$scheme;\n    proxy_read_timeout 3600s;\n    proxy_send_timeout 3600s;\n    proxy_buffering off;\n  }\n}\nNGINX\nnginx -t\nnginx\n\necho \"=== 6/6 Paperclip + sirket ve CEO ajani ===\"\n# '--bind lan' YOK, ve bu tek fark her seyi degistiriyor: onboard'in kendi ifadesi\n# \"Accept quickstart defaults (trusted local loopback unless --bind is set)\".\n# --bind lan verildigi anda mod 'authenticated' oluyor ve davet/giris/izinli-adres\n# dansi basliyor.\nsu - dev -c \"nohup paperclipai onboard --yes --run --no-install-service \\\n  >> /home/dev/paperclip-server.log 2>&1 &\"\n\nfor _ in $(seq 1 240); do\n  curl -fsS -o /dev/null \"http://127.0.0.1:$PC_APP_PORT/api/health\" 2>/dev/null && break\n  sleep 5\ndone\n\ncat > /usr/local/bin/paperclip-seed.py <<'PYSEED'\n# -*- coding: utf-8 -*-\n\"\"\"Panoyu kullanima HAZIR hale getir: sirket + saglayici gizlisi + CEO ajani.\n\nBu dort cagri uydurulmadi: paperclipai CLI'inin 'test-drive' komutunun ic akisindan\n('bootstrapTestDrive') birebir alindi -- yani sihirbazin elle yaptirdigi her sey bu\ndort POST. local_trusted modunda API kimlik istemiyor (instance admin 'local-board'),\no yuzden davet baglantisi, hesap olusturma ve sifre adimlarinin hicbiri gerekmiyor.\n\ntest-drive'da OLMAYAN iki alan bilerek ekleniyor:\n  * ANTHROPIC_BASE_URL -- test-drive gercek Anthropic'i varsayiyor; burada istek\n    LiteLLM koprusune gidiyor.\n  * model -- adapter varsayilani 'claude-opus-5' ve kopru yalnizca kendi yayinladigi\n    adi taniyor, yani varsayilanla her istek karsiliksiz kalirdi.\n'engine=\"cli\"' bir SECIM: ACP de olculdu ve calisiyor, ama CLI daha dar bir yol --\nbu acilisin kendi kurdugu 'claude' ikilisini dogrudan cagiriyor.\n\"\"\"\nimport json\nimport os\nimport urllib.error\nimport urllib.request\n\nAPI = \"http://127.0.0.1:\" + (os.environ.get(\"PC_APP_PORT\") or \"3101\")\nSECRET_KEY = \"ANTHROPIC_API_KEY\"\nBRIDGE = (os.environ.get(\"ANTHROPIC_BASE_URL\") or \"\").strip()\nTOKEN = (os.environ.get(\"ANTHROPIC_AUTH_TOKEN\")\n         or os.environ.get(\"ANTHROPIC_API_KEY\") or \"\").strip()\nMODEL = (os.environ.get(\"ANTHROPIC_MODEL\") or \"claude-sonnet-4-5\").strip()\nCOMPANY = (os.environ.get(\"PAPERCLIP_COMPANY_NAME\") or \"Kaptan\").strip()\nAGENT = (os.environ.get(\"PAPERCLIP_AGENT_NAME\") or \"CEO\").strip()\n\n\ndef call(method, path, body=None):\n    req = urllib.request.Request(\n        API + path,\n        data=json.dumps(body).encode(\"utf-8\") if body is not None else None,\n        headers={\"Content-Type\": \"application/json\"}, method=method)\n    try:\n        with urllib.request.urlopen(req, timeout=120) as r:\n            raw = r.read().decode(\"utf-8\")\n            return r.status, (json.loads(raw) if raw.strip() else None)\n    except urllib.error.HTTPError as e:\n        return e.code, e.read().decode(\"utf-8\", \"replace\")[:400]\n    except Exception as exc:  # noqa: BLE001\n        return -1, repr(exc)[:200]\n\n\ndef main():\n    status, existing = call(\"GET\", \"/api/companies\")\n    if status != 200:\n        print(\"Pano API'si okunamadi (%s) -- tohumlama atlandi.\" % status)\n        return 1\n    if isinstance(existing, list) and existing:\n        # Pod yeniden dogdugunda (failover, uyandirma) bu betik tekrar kosuyor.\n        # Var olani BOZMA: gomulu Postgres kalici diskte yasiyorsa sirket ve ajan\n        # yerinde duruyor demektir. test-drive de tam boyle davraniyor.\n        print(\"Sirket zaten kurulu: %s\" % existing[0].get(\"name\"))\n        return 0\n\n    status, company = call(\"POST\", \"/api/companies\", {\"name\": COMPANY})\n    if status >= 300 or not isinstance(company, dict):\n        print(\"Sirket olusturulamadi (%s): %s\" % (status, company))\n        return 1\n    cid = company[\"id\"]\n    print(\"Sirket: %s\" % company.get(\"name\"))\n\n    adapter_env = {}\n    if TOKEN:\n        call(\"POST\", \"/api/companies/%s/user-secret-definitions\" % cid,\n             {\"key\": SECRET_KEY, \"name\": \"Anthropic API Key\"})\n        st, _ = call(\"POST\", \"/api/companies/%s/me/user-secrets\" % cid,\n                     {\"definitionKey\": SECRET_KEY, \"value\": TOKEN})\n        if st < 300:\n            adapter_env[SECRET_KEY] = {\"type\": \"user_secret_ref\", \"key\": SECRET_KEY,\n                                       \"version\": \"latest\", \"required\": True}\n        else:\n            print(\"UYARI: saglayici anahtari kasaya yazilamadi (%s).\" % st)\n    else:\n        # Sessizce devam etmek en kotusu olur: ajan kurulur, gorunur, ve ilk iste\n        # kimlik hatasiyla duser. Sebep burada yaziyor.\n        print(\"UYARI: ANTHROPIC_AUTH_TOKEN bos -- ajan model cagrisi yapamayacak.\")\n    if BRIDGE:\n        adapter_env[\"ANTHROPIC_BASE_URL\"] = BRIDGE\n    else:\n        print(\"UYARI: ANTHROPIC_BASE_URL bos -- ajan gercek Anthropic'i deneyecek.\")\n\n    status, agent = call(\"POST\", \"/api/companies/%s/agents\" % cid, {\n        \"name\": AGENT, \"role\": \"ceo\", \"adapterType\": \"claude_local\",\n        \"adapterConfig\": {\"engine\": \"cli\", \"model\": MODEL, \"cwd\": \"/workspace\",\n                          \"env\": adapter_env},\n    })\n    if status >= 300 or not isinstance(agent, dict):\n        print(\"Ajan olusturulamadi (%s): %s\" % (status, agent))\n        return 1\n    print(\"Ajan: %s (%s)\" % (agent.get(\"name\"), agent.get(\"adapterType\")))\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main())\nPYSEED\n\nPC_APP_PORT=\"$PC_APP_PORT\" python3 /usr/local/bin/paperclip-seed.py || \\\n  echo \"UYARI: tohumlama basarisiz -- pano yine de aciliyor, sirket/ajan elle kurulabilir.\"\n\necho \"----------------------------------------------------------------\"\necho \"Pano hazir. Panelden 'Ac' yeterli: giris YOK, davet YOK, kosucu kurulu.\"\necho \"  sunucu kaydi : /home/dev/paperclip-server.log\"\necho \"  pano         : 127.0.0.1:$PC_APP_PORT (yalniz loopback), disari nginx:$PC_PUBLIC_PORT\"\necho \"  ajan         : Agents altinda hazir; Assign Task ile is verin\"\necho \"----------------------------------------------------------------\"\nexec sleep infinity\n"
+     }
+    ],
+    "environment": {
+     "ANTHROPIC_BASE_URL": "",
+     "ANTHROPIC_AUTH_TOKEN": "",
+     "ANTHROPIC_MODEL": "claude-sonnet-4-5",
+     "ANTHROPIC_SMALL_FAST_MODEL": "claude-sonnet-4-5",
+     "MAX_THINKING_TOKENS": "0",
+     "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "16000",
+     "PAPERCLIP_PORT": "3100",
+     "PAPERCLIP_COMPANY_NAME": "Kaptan",
+     "PAPERCLIP_AGENT_NAME": "CEO",
+     "PAPERCLIP_TELEMETRY_DISABLED": "1",
+     "DO_NOT_TRACK": "1",
+     "DISABLE_TELEMETRY": "1",
+     "DISABLE_AUTOUPDATER": "1",
+     "DISABLE_ERROR_REPORTING": "1"
+    },
+    "ports": [
+     {
+      "name": "http",
+      "containerPort": 3100,
+      "protocol": "TCP"
+     }
+    ],
+    "web_port": 3100,
+    "read_only_root_filesystem": false,
+    "create_service": true,
+    "expose_ingress": true,
+    "allow_internet_egress": true
+   },
+   "test": {
+    "durum": "DENENMEDI"
+   },
+   "notlar": [
+    "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister.",
+    "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
+    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+   ]
+  }
+ ]
+}

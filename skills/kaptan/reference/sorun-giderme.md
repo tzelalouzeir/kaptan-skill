@@ -52,13 +52,29 @@ Her durumda sıra aynıdır: `K durum` → `K olaylar` → `K loglar` → gereki
 
 **Login 429 kilidi.** Art arda login denemesi hesabı yarım saati aşan süre kilitleyebilir. Bekle. Araç token'ı `~/.cache/kaptan/token.json`'da tutar ve süresi dolunca refresh token kullanır; her komutta login olmaz.
 
-## Dış erişim
+## Dış erişim ve arayüz
 
-**401.** Relay token'ı eksik. `K erisim --pod X` yeni token üretir ve URL'yi `~/.config/kaptan/erisim-X.url` dosyasına yazar (eski token geçersiz olur).
+### Arayüz açılmıyor: teşhis sırası
+
+Ağ katmanına (nginx, ek proxy pod'u, port değiştirme) dokunmadan önce sorunun hangi katmanda olduğunu bul. Her adım bir öncekini dışarıda bırakır:
+
+1. **Pod ayakta mı?** `K durum` → `Running`, `restart_count` artmıyor. Artıyorsa `K loglar` / `K olaylar` (OOMKilled, eksik env, çöken komut).
+2. **Uygulama pod'un içinde cevap veriyor mu?** `K calistir "wget -qSO- -T5 http://127.0.0.1:PORT/ 2>&1 | head -20"` (yoksa `curl -sv`, o da yoksa `python3 -c 'import urllib.request ...'`). Cevap yoksa sorun uygulamada: logu oku; uygulama `127.0.0.1` dinliyorsa `0.0.0.0` yap.
+3. **Relay doğru pod'a gidiyor mu?** `K erisim` ile yeni bağlantı üret, **yeni bir gizli pencerede** aç. Normal pencerede çalışmayıp gizlide çalışıyorsa başka bir pod'un çerezi kalmıştır.
+4. **Sayfa açılıyor ama giriş/sonraki adım bozuluyor mu?** Tarayıcı adres çubuğuna bak: `...kaptan.isnet.net.tr` ya da `http://` bir adrese gittiyse uygulama mutlak URL üretiyordur → public/base URL ayarını `https://kptnpods.isnet.net.tr` yap ve pod'u yeniden aç. Ayarın adı uygulamanın dokümanında ("public URL", "base URL", "site URL", "external URL").
+5. **Giriş 500 ya da boş sayfa veriyorsa** sorun yine uygulamada: logda veritabanı/migration hatası ara. Aynı isteği pod'un içinden at (`curl -s localhost:PORT/...`); içeride de aynı hata dönüyorsa relay'le ilgisi yoktur.
+
+Örnek (LiteLLM): arayüz açılıyordu, giriş 500 veriyordu (veritabanı tabloları kurulmamıştı); düzeltilince giriş iç adrese yönlendirdi ("siteye ulaşılamıyor"); `PROXY_BASE_URL` ile çözüldü. Ayrıntı: `donusturme.md`.
+
+**401 `Missing kaptan_subdomain / kaptan_token`.** Bağlantı açılmamış, çerez 8 saati doldurmuş ya da istemci çerez tutmuyor. `K erisim` ile yeni bağlantı. Programlardan erişimde iki sorgu parametresini her istekte gönder (`api.md` → relay).
 
 **502/504 ya da bağlantı yok.** Uygulama `127.0.0.1` dinliyor ya da henüz başlamadı. `0.0.0.0`'a bind et (`--host 0.0.0.0`, `--bind 0.0.0.0`).
 
-**Veritabanına dışarıdan bağlanamıyorum.** Relay yalnızca HTTP/WS taşır. Veritabanını aynı projede başka bir pod'dan kullan ya da önüne bir HTTP API koy.
+**Kök adres 404.** API servislerinde (Chroma, PocketBase, laya) normaldir; uygulamanın asıl yolunu dene (`/docs`, `/_/`, `/api/...`).
+
+**Veritabanına dışarıdan bağlanamıyorum.** Relay yalnızca HTTP/WS taşır. Veritabanını aynı projedeki başka bir pod'dan `<pod>-svc:<port>` ile kullan ya da önüne bir HTTP API koy.
+
+**Bir pod diğerine ulaşamıyor.** Hedef pod `ports` ile açılmamış olabilir (servis oluşmaz). `<pod-adı>-svc:<port>` biçimini kullan; iki pod aynı projede olmalı.
 
 ## LLM
 

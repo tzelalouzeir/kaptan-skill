@@ -1,6 +1,6 @@
 ---
 name: kaptan
-description: Use when working with Gao Kaptan (kaptan.isnet.net.tr, İşNet GPU bulutu) - opening/deploying a pod, choosing a SKU/paket, GPU or MIG (H200 1g.18gb, 1g.35gb, 4g.71gb), volumes, running commands or long jobs in a pod, moving files, exposing a port, or calling Kaptan's Qwen LLM API. Also when a Kaptan request fails - "Serbest kaynak (SKU'suz) dağıtım artık desteklenmiyor", Deploy düğmesi pasif, sold_out, 422 validation, 429 kilidi, /data yok, exec zaman aşımı, pod açılmıyor.
+description: Use when working with Gao Kaptan (kaptan.isnet.net.tr, İşNet GPU bulutu) - opening/deploying a pod, choosing a SKU/paket, GPU or MIG (H200 1g.18gb, 1g.35gb, 4g.71gb), volumes, running commands or long jobs in a pod, moving files, exposing a port, panel catalog templates (şablon), porting a docker run / docker compose / Kubernetes YAML setup to Kaptan, pods talking to each other, or calling Kaptan's Qwen LLM API. Also when a Kaptan request fails - "Serbest kaynak (SKU'suz) dağıtım artık desteklenmiyor", Deploy düğmesi pasif, sold_out, 422 validation, 429 kilidi, /data yok, exec zaman aşımı, pod açılmıyor, arayüz (UI) dışarıdan açılmıyor, kptnpods 401, giriş sonrası siteye ulaşılamıyor.
 ---
 
 # Kaptan
@@ -8,6 +8,31 @@ description: Use when working with Gao Kaptan (kaptan.isnet.net.tr, İşNet GPU 
 Gao Kaptan, İşNet'in Kubernetes tabanlı GPU bulutudur. Pod açarsın, içinde komut çalıştırırsın, saatlik paket ücreti bakiyeden düşer. Bu skill, Kaptan'ı API üzerinden kullanmak için `scripts/kaptan.py` aracını ve sahada öğrenilmiş tuzakları verir.
 
 **Temel kural:** Pod açmadan önce `katalog` çalıştır. SKU (paket) zorunludur ve stok değişir; hafızandan ya da dokümandan paket adı yazma.
+
+## Kaptan nasıl çalışır
+
+- **Pod = tek konteyner.** Kaynakları yalnızca SKU belirler (CPU paketleri en çok 2 vCPU / 4 GiB; GPU paketleri tek bir MIG dilimi). Pod başına en çok bir volume, tek bağlama yolu. Konteyner diski yeniden başlatma/uyutma/durdurmada silinir.
+- **Pod'lar arası ağ:** aynı projedeki pod'lar `<pod-adı>-svc:<port>` ile konuşur. Servis yalnızca pod `ports` ile açıldıysa oluşur.
+- **Dışarıdan erişim:** yalnızca relay (`https://kptnpods.isnet.net.tr`), yalnızca HTTP/WS, pod başına tek port. Relay ilk bağlantıda tarayıcıya 8 saatlik çerez yazar; çerez alan adına bağlı olduğu için aynı tarayıcıda ikinci pod'un bağlantısı birincininkini ezer. Uygulama dışarıdan görünen adresi bilmez; mutlak URL üreten uygulamaya public/base URL'yi (`https://kptnpods.isnet.net.tr`) söylemek gerekir.
+- **İnternet çıkışı** varsayılan kapalıdır ve sonradan açılmaz. Kaptan imaj derlemez; Docker soketi, privileged ve host ağı yoktur.
+
+Ayrıntılar ve doğrulanmış uç noktalar: `reference/api.md`.
+
+## Yeni bir şey kurarken
+
+1. **Bilinen bir uygulama mı?** `K sablonlar --ara <ad>`: panel kataloğundaki 65 şablonun imajı, portu, env'i ve volume yolu; her birinin bu repodaki test sonucu (`çalıştı` / `ÇALIŞMADI` / `başka pod ister` / `denenmedi`) ve notları. `K sablonlar --goster <slug>` tam tanımı verir; `K sablon-ac <slug> --ad X` panelin gönderdiği isteğin aynısıyla açar (üretilen parolaları 600 izinli dosyaya yazar). Şablonu körü körüne değil, **örnek** olarak kullan: notlarını oku, kullanıcının ihtiyacına göre env/volume/SKU'yu değiştir.
+2. **Kullanıcı `docker run`, `docker-compose.yml`, Kubernetes YAML ya da bir README'deki kurulum komutunu verdiyse:** `reference/donusturme.md`'deki tablolarla her konteyneri bir pod'a çevir. Karşılığı olmayan bir şey varsa (Docker soketi, birden çok volume, 4 GiB üstü RAM'li CPU servisi, ham TCP'nin dışarı açılması) bunu kullanıcıya baştan söyle ve alternatifi öner.
+3. **Açtıktan sonra katman katman doğrula:** pod `Running` → içeriden port cevap veriyor → (gerekiyorsa) diğer pod'dan `<pod>-svc:port` → dışarıdan relay bağlantısı + giriş + bir alt sayfa. "Açıldı" demeden önce en az içeriden cevabı gör.
+
+## Bir şey çalışmıyorsa
+
+Belirtiden değil katmandan başla; ilk aklına gelen geçici çözümü (nginx önüne koymak, başka pod açmak, portu değiştirmek) uygulamadan önce sorunun hangi katmanda olduğunu kanıtla:
+
+1. Pod: `K durum`, `K olaylar` (zamanlama, imaj çekme, OOMKilled).
+2. Uygulama: `K loglar`; pod'un içinden `K calistir "wget -qSO- -T5 http://127.0.0.1:PORT/..."`. İçeride de bozuksa sorun uygulamadadır (env, veritabanı, migration, bellek), relay'le ilgisi yoktur.
+3. Relay: `K erisim` ile yeni bağlantı, gizli pencerede aç; adres çubuğunda `kaptan.isnet.net.tr` ya da `http://` görünüyorsa base URL ayarı eksik.
+
+Her adımda gördüğün çıktıyı kullanıcıya kısaca söyle; tahmini bulgu gibi sunma. Ayrıntılı sıra: `reference/sorun-giderme.md` → "Arayüz açılmıyor".
 
 ## Araç
 
@@ -19,11 +44,14 @@ K giris                      # bilgileri dener, token'ı önbelleğe alır (~/.c
 K katalog                    # satın alınabilir paketler: SKU, vCPU, RAM, MIG, USD/saat
 K projeler | podlar | volumeler | bakiye | zonlar
 K pod-ac --ad egitim --sku h200-1g18 --imaj pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime \
-         --acik-tut --internet --volume 20      # kuru deneme için --kuru
+         --acik-tut --internet --volume 20      # kuru deneme için --kuru; ENTRYPOINT argümanı: --arg=--model
+K sablonlar [--ara vllm] [--kategori Database] [--goster jupyter]   # panel şablonları + test sonuçları
+K sablon-ac jupyter --ad defter [--sku ...] [--env K=V] [--volume N] [--kuru]
 K durum --pod egitim
 K calistir --pod egitim "nvidia-smi -L"         # kısa iş, en çok 300 sn (--sure)
 K arkaplan --pod egitim train "cd /data/proje && python train.py"   # saatlerce sürebilir
 K izle --pod egitim train                       # log sonu + [BİTTİ, çıkış kodu N] / [sürüyor]
+K izle --pod egitim train --bitince-uyut        # bitene kadar takip et, bitince pod'u uyut (ücret durur)
 K gonder --pod egitim proje.tgz /data/proje.tgz
 K al --pod egitim /data/sonuc.tgz sonuc.tgz
 K olaylar --pod egitim / loglar --pod egitim    # açılmayan pod'da ilk bakılacak yerler
@@ -55,9 +83,16 @@ Kaptan'la ilgili ilk işte `K doktor` çalıştır. Python, giriş bilgisi, eri�
 6. `K pod-ac ...` çıktısında `UYARI_VOLUME_YOK` varsa proje depolama kotası dolu demektir. Kullanıcıya `K volumeler` listesini göster; silmeye o karar verir.
 7. Pod ilk açılışta platformun kök hazırlığını çalıştırır (`apt-get install sudo curl`). İnternetsiz pod'da bu birkaç dakika sürer; uygulama portu o arada cevap vermez. Bekle, panik yapma.
 
-## Para birimi
+## Para ve bakiye
 
 Kaptan'daki bütün fiyatlar ve bakiye **USD**'dir: `hourly_price`, `hourly_cost`, `credit_balance`, `estimated_hourly_cost`, LLM token fiyatları. Panel de `$` gösterir. Kullanıcıya tutarları `$1.19/saat` biçiminde söyle; TL'ye çevirme, ₺ yazma. TL karşılığı sorulursa güncel kuru bilmediğini söyle ve panelin Faturalandırma → Ödeme sayfasına bakmasını öner.
+
+Ücret pod **çalıştığı sürece** işler; GPU boşta dursa da. Bu yüzden:
+
+- `pod-ac` çıktısı `bakiye_kac_saat_yeter` verir. `UYARI_BAKIYE` varsa (24 saatten az) kullanıcıya pod'u açtıktan hemen sonra söyle.
+- Saatler süren bir işi `arkaplan` ile başlattıktan sonra kullanıcıya iş bitince pod'un uyutulmasını isteyip istemediğini sor. İsterse `K izle --pod X isim --bitince-uyut` komutunu arka planda (Bash `run_in_background`) çalıştır. Bu komut kullanıcının bilgisayarından takip eder: bilgisayar uyursa ya da kapanırsa uyutma da olmaz; bunu kullanıcıya söyle.
+- Eklenti oturum başında çalışan pod'ları ve saatlik harcamayı "Kaptan hatırlatma" satırıyla bildirir (`K hatirlat`; `KAPTAN_HATIRLATMA=0` kapatır). Bu satırı görünce kullanıcı Kaptan'dan söz ettiğinde ya da uygun bir anda kısaca hatırlat. Pod'u kendiliğinden uyutma ya da silme.
+- İş bitince ya da ara verilecekse `uyut` (ücret durur, volume kalır) ya da `sil` öner. `K bakiye` toplam saatlik harcamayı ve bakiyenin kaç saat yeteceğini verir.
 
 ## Uzun işler
 
@@ -92,11 +127,15 @@ Kaptan'daki bütün fiyatlar ve bakiye **USD**'dir: `hourly_price`, `hourly_cost
 | `Could not resolve namespace ... Bu projeye erişiminiz yok` | Yanlış proje id'si ya da zone; `K projeler`, `K zonlar` |
 | `422 ... fields` | Alan adı/tipi yanlış. Alanlar `reference/api.md`'de; tahmin etme |
 | `calistir` "yanıt vermedi" | İş pod'da sürüyor olabilir. Tekrar gönderme; `ps` ile bak, gerekirse `arkaplan` ile baştan başlat |
-| Uygulama dışarıdan 401 | Relay token'ı gerekiyor → `K erisim` |
-| Uygulamaya relay ile ulaşılamıyor | Uygulama `127.0.0.1` dinliyor; `0.0.0.0`'a bind et. Relay yalnızca HTTP/WS taşır, ham TCP taşımaz |
+| kptnpods `401 Missing kaptan_subdomain / kaptan_token` | Bağlantı açılmamış, 8 saatlik çerez dolmuş ya da istemci çerez tutmuyor → `K erisim`; programlarda iki sorgu parametresini her istekte gönder |
+| Giriş sonrası "siteye ulaşılamıyor", adres `...kaptan.isnet.net.tr` | Uygulama mutlak URL üretiyor → public/base URL'yi `https://kptnpods.isnet.net.tr` yap |
+| Sekmede başka bir pod'un uygulaması görünüyor | Aynı tarayıcıda ikinci pod'un bağlantısı açılmış (çerez ezildi) → ayrı profil/gizli pencere |
+| Arayüz açılıyor, giriş 500 | Uygulama hatası (çoğunlukla veritabanı/migration); `K loglar`, içeriden aynı isteği dene |
+| Uygulamaya relay ile ulaşılamıyor (502/504) | Uygulama `127.0.0.1` dinliyor; `0.0.0.0`'a bind et. Relay yalnızca HTTP/WS taşır, ham TCP taşımaz |
+| Bir pod diğerinin adını çözemiyor | Hedef pod `ports` ile açılmamış; adres `<pod-adı>-svc:<port>` |
 | LLM `content: null` / boş cevap | Qwen düşünmeye bütçe harcadı; `--dusun`'u kaldır ya da `--max` artır |
 | LLM 429 | İstekleri paralel değil sıralı gönder |
 
-Ayrıntılı sorun giderme: `reference/sorun-giderme.md`. Uç noktalar ve istek gövdeleri: `reference/api.md`.
+Ayrıntılı sorun giderme: `reference/sorun-giderme.md`. Uç noktalar, relay ve pod'lar arası ağ: `reference/api.md`. Docker/compose/Kubernetes çevirisi: `reference/donusturme.md`. Panel şablonları: `reference/sablonlar.json` (`K sablonlar`).
 
 Resmi doküman: https://kptndocs.isnet.net.tr/docs. Dokümandaki bazı örnekler eski: `POST /pods` örneğinde `sku_code` yok, zone örneği `tr-ist1` ama canlı zone `isnet-tr1`. Çelişkide canlı API'ye güven (`K zonlar`, `K katalog`).

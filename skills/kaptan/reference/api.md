@@ -103,11 +103,22 @@ Varsayılan depolama sınıfı `nfs-prod` (NFS); `df` gerçek kotayı değil, pa
 
 ## Dış erişim (relay)
 
-1. `POST /pods/{id}/expose` `{"web_port": 8000}`. Uygulama `0.0.0.0`'a bind olmalı.
-2. `POST /pods/{id}/access-token/regenerate` → `data.api_token`. (`GET .../access-token` yalnızca `has_token` döner; `POST .../access-token` 405.)
-3. Adres: `https://kptnpods.isnet.net.tr/<yol>?kaptan_subdomain=<ingress_host'un ilk etiketi>&kaptan_token=<api_token>`. Token'sız istek 401 alır.
+1. `POST /pods/{id}/expose` `{"web_port": 8000}` ya da pod'u `expose_ingress: true` + `web_port` ile aç. Uygulama `0.0.0.0`'a bind olmalı.
+2. `POST /pods/{id}/access-token/regenerate` → `data.api_token`. (`GET .../access-token` yalnızca `has_token` döner; `POST .../access-token` 405.) Yeni token eskisini geçersiz kılar.
+3. Bağlantı: `https://kptnpods.isnet.net.tr/<yol>?kaptan_subdomain=<ingress_host'un ilk etiketi>&kaptan_token=<api_token>`.
 
-Relay yalnızca HTTP/WebSocket taşır; veritabanı gibi ham TCP servisleri dışarı açılamaz.
+Relay'in davranışı (canlı denendi):
+
+- İlk istek, `kptnpods.isnet.net.tr` alan adına `kaptan_subdomain` ve `kaptan_token` çerezlerini yazar (HttpOnly, 8 saat). Tarayıcı sonraki sayfalarda, yönlendirmelerde ve arayüzün kendi isteklerinde bu çerezleri gönderir. 8 saat sonra bağlantıyı yeniden aç.
+- Çerezler alan adına bağlıdır, pod'a değil. **Aynı tarayıcıda ikinci bir pod'un bağlantısını açmak birincinin çerezini ezer**; açık sekmedeki ilk uygulama artık ikinci pod'a gider. Aynı anda iki pod'un arayüzü için ayrı tarayıcı profili ya da gizli pencere kullan.
+- Uygulama, tarayıcının gördüğü adresi değil relay'in ilettiği iç adresi (`<pod>-<hash>.kaptan.isnet.net.tr`) görür. Bu iç adres dışarıdan çözülmez. Kendi adresini mutlak URL olarak üreten uygulamaların "public/base URL" ayarı `https://kptnpods.isnet.net.tr` olmalı (LiteLLM'de `PROXY_BASE_URL`). Yol öneki yoktur; uygulama kökte (`/`) çalışır.
+- Çerez tutmayan programlar (OpenAI SDK, curl) her istekte iki sorgu parametresini göndermeli. Örnek: `OpenAI(base_url="https://kptnpods.isnet.net.tr/v1", api_key="<uygulamanın anahtarı>", default_query={"kaptan_subdomain": "...", "kaptan_token": "..."})`. `Authorization` başlığı uygulamaya olduğu gibi iletilir; uygulamanın kendi anahtarı için kullanılabilir.
+- Çerez ya da parametre yoksa cevap `401 {"error": "Missing kaptan_subdomain / kaptan_token. Open the pod's access link first."}`.
+- Yalnızca HTTP/WebSocket ve pod başına tek port taşınır. Veritabanı gibi ham TCP servisleri dışarı açılamaz; aynı projedeki pod'lardan `<pod>-svc:<port>` ile kullanılır.
+
+## Pod'lar arası ağ
+
+Aynı projedeki pod'lar birbirine `http://<pod-adı>-svc:<port>` (uzun hâli `<pod-adı>-svc.<namespace>.svc.cluster.local`) ile ulaşır. Servis yalnızca pod `ports` ile açıldıysa oluşur; `ports` vermeyen pod'un adı çözülmez. `namespace` `GET /pods/{id}` cevabında bulunur. İnternetsiz pod'dan Kaptan LLM'i: `http://inference-proxy.kaptan-inference.svc.cluster.local:8080/v1`.
 
 ## LLM (OpenAI uyumlu)
 
