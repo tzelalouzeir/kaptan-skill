@@ -14,7 +14,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python: ["3.9", "3.12"]
         exclude:
-          # Ubuntu 26.04 imajında Python 3.9 yok; 3.9 macOS ve Windows'ta test edilir.
+          # Ubuntu 26.04 imajında Python 3.9 yok; 3.9 Windows'ta test edilir.
           - os: ubuntu-latest
             python: "3.9"
         include:
