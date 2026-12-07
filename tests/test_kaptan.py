@@ -341,7 +341,8 @@ class SablonTest(Temel):
         self.assertEqual(d["bos_env"], ["HF_TOKEN"])
         sir = Path(self.tmp.name) / "sablon-veri.env"
         self.assertIn("POSTGRES_PASSWORD=" + g["env"]["POSTGRES_PASSWORD"], sir.read_text())
-        self.assertEqual(sir.stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":   # Windows POSIX izin bitlerini tutmaz
+            self.assertEqual(sir.stat().st_mode & 0o777, 0o600)
 
     def test_calismayan_sablon_reddedilir(self):
         kod, _, err, _ = self.calistir("sablon-ac", "bozuk", "--proje", "deneme", "--ad", "deneme1")
