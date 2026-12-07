@@ -1,0 +1,6 @@
+.env
+*.env
+kaptan.env
+__pycache__/
+*.pyc
+*.url

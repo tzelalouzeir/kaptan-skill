@@ -1,0 +1,12 @@
+{
+  "name": "kaptan-skill",
+  "owner": { "name": "tzelalouzeir" },
+  "plugins": [
+    {
+      "name": "kaptan",
+      "source": "./",
+      "description": "Gao Kaptan GPU bulutu için Claude Code skill'i ve standart kütüphaneli CLI.",
+      "version": "1.0.0"
+    }
+  ]
+}

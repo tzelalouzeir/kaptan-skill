@@ -1,0 +1,9 @@
+{
+  "name": "kaptan",
+  "version": "1.0.0",
+  "description": "Gao Kaptan (kaptan.isnet.net.tr) GPU bulutunu Claude Code'dan kullan: SKU seçimi, pod açma, uzun işler, dosya aktarımı, dış erişim, Qwen LLM.",
+  "author": { "name": "tzelalouzeir" },
+  "repository": "https://github.com/tzelalouzeir/kaptan-skill",
+  "license": "MIT",
+  "keywords": ["kaptan", "isnet", "gpu", "h200", "mig", "kubernetes", "qwen"]
+}
