@@ -1,5 +1,13 @@
 # Değişiklikler
 
+## 1.3.0 (2026-12-08)
+
+- **`relay-duzelt`:** Uygulama girişten sonra ya da bir menüde tarayıcıyı iç adrese (`<pod>-<hash>.kaptan.isnet.net.tr`) gönderiyorsa önüne bir nginx pod'u açar; iç adrese giden yönlendirmeleri göreli yapar. Her imajda çalışır. Taklit uygulamada ve LiteLLM'de canlı denendi.
+- **`sablon-ac --relay-duzelt`:** Şablonla birlikte nginx pod'unu da açar.
+- **`reference/relay-duzeltme.md`:** Belirti, sebep (relay `Host`'u iç adresle değiştirir; base URL ayarı web çatısının sonu `/`'siz yönlendirmelerini düzeltmez), teşhis komutları, iki çözüm ve "hata çıkarsa" tablosu (`getpwnam("nginx")`, `:port`'lu yönlendirme, `host not found in upstream`, mount edilmiş `files`, dönmeyen `calistir`, imajda olmayan `nc`).
+- LiteLLM tarifi güncellendi: Postgres + LiteLLM + `relay-duzelt`; bekleme döngüsü Python soketiyle.
+- README başlığı: `assets/banner.svg`.
+
 ## 1.2.0 (2026-12-08)
 
 - **Kaptan'ı anlamak:** SKILL.md'ye pod modeli, pod'lar arası ağ ve relay'in nasıl çalıştığı; yeni bir şey kurarken izlenecek yol; "bir şey çalışmıyorsa katman katman teşhis" eklendi.

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="206" viewBox="0 0 880 206" role="img" aria-label="kaptan-skill">
+<title>kaptan-skill</title>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset="0.55" stop-color="#3b82f6"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+<text x="20" y="34" fill="url(#g)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="14" font-weight="700" xml:space="preserve">
+<tspan x="20" dy="0"> /$$                             /$$                                           /$$       /$$ /$$ /$$</tspan>
+<tspan x="20" dy="16">| $$                            | $$                                          | $$      |__/| $$| $$</tspan>
+<tspan x="20" dy="16">| $$   /$$  /$$$$$$   /$$$$$$  /$$$$$$    /$$$$$$  /$$$$$$$           /$$$$$$$| $$   /$$ /$$| $$| $$</tspan>
+<tspan x="20" dy="16">| $$  /$$/ |____  $$ /$$__  $$|_  $$_/   |____  $$| $$__  $$ /$$$$$$ /$$_____/| $$  /$$/| $$| $$| $$</tspan>
+<tspan x="20" dy="16">| $$$$$$/   /$$$$$$$| $$  \ $$  | $$      /$$$$$$$| $$  \ $$|______/|  $$$$$$ | $$$$$$/ | $$| $$| $$</tspan>
+<tspan x="20" dy="16">| $$_  $$  /$$__  $$| $$  | $$  | $$ /$$ /$$__  $$| $$  | $$         \____  $$| $$_  $$ | $$| $$| $$</tspan>
+<tspan x="20" dy="16">| $$ \  $$|  $$$$$$$| $$$$$$$/  |  $$$$/|  $$$$$$$| $$  | $$         /$$$$$$$/| $$ \  $$| $$| $$| $$</tspan>
+<tspan x="20" dy="16">|__/  \__/ \_______/| $$____/    \___/   \_______/|__/  |__/        |_______/ |__/  \__/|__/|__/|__/</tspan>
+<tspan x="20" dy="16">                    | $$</tspan>
+<tspan x="20" dy="16">                    | $$</tspan>
+<tspan x="20" dy="16">                    |__/</tspan>
+</text></svg>

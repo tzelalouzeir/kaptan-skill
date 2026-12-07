@@ -50,7 +50,7 @@ K pod-ac --ad llm --sku h200-1g18 --imaj vllm/vllm-openai:v0.28.0 --internet \
 2. Ağa açılan her servise `ports` ver (dışarı açılmayacak olsa bile; servis kaydı buna bağlı).
 3. `depends_on` sırasını elle uygula: bağımlı pod'u açmadan önce öncekinin hazır olduğunu kontrol et (`K calistir --pod db "pg_isready"`). Komutun içine bekleme döngüsü yazacaksan önce imajda hangi araç olduğuna bak: `nc`, `curl`, `getent` çoğu imajda yoktur (LiteLLM imajında üçü de yok) ve döngü sonsuza kadar sürer. Python'lu imajda `python3 -c "import socket; socket.create_connection(('db-svc', 5432), 3)"` kullan.
 4. Dışarı yalnızca kullanıcının tarayıcıda açacağı servisi aç (`expose_ingress`, tek `web_port`).
-5. Uygulama kendi adresini mutlak URL olarak üretiyorsa "public/base URL" ayarını `https://kptnpods.isnet.net.tr` yap (aşağıdaki LiteLLM örneği).
+5. Uygulama kendi adresini mutlak URL olarak üretiyorsa "public/base URL" ayarını `https://kptnpods.isnet.net.tr` yap; giriş sonrası yine `...kaptan.isnet.net.tr`'ye gidiyorsa `K relay-duzelt` (aşağıdaki LiteLLM örneği, `relay-duzeltme.md`).
 6. `healthcheck` karşılığı yok; hazır olduğunu port/log ile sen kontrol edersin.
 7. Gizli değerleri (`POSTGRES_PASSWORD`) rastgele üret, iki pod'a da env ile ver; sohbete yazma.
 
@@ -85,17 +85,21 @@ Kaptan karşılığı (iki `POST /pods`):
 
 ```json
 {"name": "llm-gw", "image": "ghcr.io/berriai/litellm:v1.90.2", "sku_code": "cpu.std-2",
- "allow_internet_egress": true, "expose_ingress": true, "web_port": 4000,
+ "allow_internet_egress": true,
  "ports": [{"container_port": 4000, "protocol": "TCP", "name": "http"}],
  "env": {"POSTGRES_PASSWORD": "<PW>", "LITELLM_MASTER_KEY": "<MK>", "UI_USERNAME": "admin", "UI_PASSWORD": "<UIP>",
          "DISABLE_SCHEMA_UPDATE": "true", "PROXY_BASE_URL": "https://kptnpods.isnet.net.tr"},
- "command": ["sh", "-lc", "apk add --no-cache nodejs npm >/dev/null 2>&1; export DATABASE_URL=\"postgresql://litellm:${POSTGRES_PASSWORD}@llm-db-svc:5432/litellm\"; cd /app && prisma db push --schema=./schema.prisma --accept-data-loss --skip-generate && exec litellm --port 4000 --num_workers 1"]}
+ "command": ["sh", "-lc", "apk add --no-cache nodejs npm >/dev/null 2>&1; export DATABASE_URL=\"postgresql://litellm:${POSTGRES_PASSWORD}@llm-db-svc:5432/litellm\"; until /app/.venv/bin/python3 -c \"import socket;socket.create_connection(('llm-db-svc',5432),3)\" 2>/dev/null; do echo db bekleniyor; sleep 3; done; cd /app && prisma db push --schema=./schema.prisma --accept-data-loss --skip-generate && exec litellm --port 4000 --num_workers 1"]}
 ```
 
-Bu örnekte karşılaşılan üç tuzak, başka uygulamalarda da aynı biçimde çıkar:
+Sonra dışarı açmak için: `K relay-duzelt --pod llm-gw --port 4000` ve kullanıcıya `K erisim --pod llm-gw-relay` bağlantısı.
+
+Bu örnekte karşılaşılan tuzaklar, başka uygulamalarda da aynı biçimde çıkar:
 
 - **Tablolar yok → giriş 500.** `prisma db push` kendine Node.js indirmeye çalışıyor ve en yeni sürüm adı (`27.0.0-alpha`) yüzünden çöküyordu; `DISABLE_SCHEMA_UPDATE=true` olduğu için LiteLLM de tabloları kurmuyordu. Arayüz açılıyor, giriş `500` veriyordu. Çözüm: `apk add nodejs npm` ile sistem Node'u. Teşhis içeriden yapıldı: `curl` ile `/key/list` → "table ... does not exist".
 - **Giriş sonrası "siteye ulaşılamıyor".** LiteLLM yönlendirmeyi relay'in ilettiği iç adrese (`http://<pod>-<hash>.kaptan.isnet.net.tr/ui/...`) yapıyordu; o adres dışarıdan çözülmez. `PROXY_BASE_URL=https://kptnpods.isnet.net.tr` ile düzeldi.
+- **`/ui` → iç adres.** `PROXY_BASE_URL` giriş yönlendirmesini düzeltti ama web çatısının `/ui` → `/ui/` yönlendirmesi yine iç adrese gitti. Önüne `relay-duzelt` nginx pod'u konunca düzeldi (`relay-duzeltme.md`).
+- **Bekleme döngüsü bitmedi.** `until nc -z ...` yazılmıştı; imajda `nc` yok. Python soketiyle değiştirildi.
 - **Bellek.** Panel şablonu 6 vCPU/8 GiB ve 4 worker ister; CPU paketleri en çok 4 GiB. `--num_workers 1` ile `cpu.std-2`'de çalıştı.
 
 Ağ sorunu sanılıp nginx ya da ek proxy pod'u eklemek bu sorunların hiçbirini çözmez. Önce `sorun-giderme.md` → "Arayüz açılmıyor" sırasını uygula.

@@ -61,10 +61,10 @@ Ağ katmanına (nginx, ek proxy pod'u, port değiştirme) dokunmadan önce sorun
 1. **Pod ayakta mı?** `K durum` → `Running`, `restart_count` artmıyor. Artıyorsa `K loglar` / `K olaylar` (OOMKilled, eksik env, çöken komut).
 2. **Uygulama pod'un içinde cevap veriyor mu?** `K calistir "wget -qSO- -T5 http://127.0.0.1:PORT/ 2>&1 | head -20"` (yoksa `curl -sv`, o da yoksa `python3 -c 'import urllib.request ...'`). Cevap yoksa sorun uygulamada: logu oku; uygulama `127.0.0.1` dinliyorsa `0.0.0.0` yap.
 3. **Relay doğru pod'a gidiyor mu?** `K erisim` ile yeni bağlantı üret, **yeni bir gizli pencerede** aç. Normal pencerede çalışmayıp gizlide çalışıyorsa başka bir pod'un çerezi kalmıştır.
-4. **Sayfa açılıyor ama giriş/sonraki adım bozuluyor mu?** Tarayıcı adres çubuğuna bak: `...kaptan.isnet.net.tr` ya da `http://` bir adrese gittiyse uygulama mutlak URL üretiyordur → public/base URL ayarını `https://kptnpods.isnet.net.tr` yap ve pod'u yeniden aç. Ayarın adı uygulamanın dokümanında ("public URL", "base URL", "site URL", "external URL").
+4. **Sayfa açılıyor ama giriş/sonraki adım bozuluyor mu?** Tarayıcı adres çubuğuna bak: `...kaptan.isnet.net.tr` bir adrese gittiyse uygulama relay'in ilettiği iç adrese yönlendiriyordur. Önce public/base URL ayarını `https://kptnpods.isnet.net.tr` yap (ayarın adı uygulamanın dokümanında: "public URL", "base URL", "site URL", "external URL"). Web çatısının kendi yönlendirmeleri (sonu `/`'siz adresler) bu ayarı dinlemez; onlar için `K relay-duzelt`. Ayrıntı: `relay-duzeltme.md`.
 5. **Giriş 500 ya da boş sayfa veriyorsa** sorun yine uygulamada: logda veritabanı/migration hatası ara. Aynı isteği pod'un içinden at (`curl -s localhost:PORT/...`); içeride de aynı hata dönüyorsa relay'le ilgisi yoktur.
 
-Örnek (LiteLLM): arayüz açılıyordu, giriş 500 veriyordu (veritabanı tabloları kurulmamıştı); düzeltilince giriş iç adrese yönlendirdi ("siteye ulaşılamıyor"); `PROXY_BASE_URL` ile çözüldü. Ayrıntı: `donusturme.md`.
+Örnek (LiteLLM): arayüz açılıyordu, giriş 500 veriyordu (veritabanı tabloları kurulmamıştı); düzeltilince giriş iç adrese yönlendirdi (`PROXY_BASE_URL` ile çözüldü); sonra `/ui` → `/ui/` yönlendirmesi yine iç adrese gitti (`relay-duzelt` ile çözüldü). Ayrıntı: `donusturme.md`, `relay-duzeltme.md`.
 
 **401 `Missing kaptan_subdomain / kaptan_token`.** Bağlantı açılmamış, çerez 8 saati doldurmuş ya da istemci çerez tutmuyor. `K erisim` ile yeni bağlantı. Programlardan erişimde iki sorgu parametresini her istekte gönder (`api.md` → relay).
 

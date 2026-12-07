@@ -38,7 +38,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SURUM = "1.2.0"
+SURUM = "1.3.0"
 AYAR_DOSYASI = Path.home() / ".config" / "kaptan" / "kaptan.env"
 TOKEN_DOSYASI = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kaptan" / "token.json"
 PARCA = 100_000          # gonder: exec başına base64 karakteri (tek argüman sınırı ~128 KB)
@@ -578,8 +578,16 @@ def sablon_ac(a) -> dict:
             if g.get("files") else gizli
         return {"kuru_calisma": True, "govde": gizli, "saatlik_ucret_usd": sec.get("hourly_price"), **ek,
                 **_bakiye_uyarisi(sec.get("hourly_price") or 0)}
+    if a.relay_duzelt and not ek["port"]:
+        raise KaptanHata("Bu şablonun portu yok; --relay-duzelt yalnızca web arayüzü olan şablonlarda anlamlı.")
     uyari = _bakiye_uyarisi(sec.get("hourly_price") or 0)
     sonuc = _olustur(g, sec, a.bekleme, bool(vol), mount, uyari)
+    if a.relay_duzelt and sonuc.get("id"):
+        import types
+        r = relay_duzelt(types.SimpleNamespace(pod=a.ad, proje=a.proje, port=int(ek["port"]), ad=None, sku="cpu.std-1",
+                                               zone=a.zone, bekleme=a.bekleme, kuru=False))
+        sonuc["relay_pod"] = r.get("name")
+        sonuc["erisim"] = f"Kullanıcı {r.get('name')} pod'unun bağlantısını kullanır: kaptan.py erisim --pod {r.get('name')}"
     if uretilen:
         dosya = AYAR_DOSYASI.parent / f"sablon-{a.ad}.env"
         dosya.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -588,6 +596,80 @@ def sablon_ac(a) -> dict:
             f.write("".join(f"{k_}={v}\n" for k_, v in uretilen.items()))
         sonuc["uretilen_sirlar"] = f"{', '.join(uretilen)} → {dosya} (izin 600; sohbete yapıştırma)"
     return {**sonuc, **ek}
+
+
+# ----------------------------------------------------------------- relay düzeltme (nginx)
+
+RELAY_NGINX_IMAJ = "nginx:1.31.4"
+RELAY_NGINX_PORT = 8080
+
+
+def relay_nginx_conf(upstream: str, dinle: int = RELAY_NGINX_PORT) -> str:
+    """Relay arkasında iç adrese yönlendiren uygulamalar için nginx yapılandırması.
+
+    Kaptan relay'i uygulamaya tarayıcının gördüğü kptnpods adresini değil pod'un iç adresini
+    (<pod>-<hash>.kaptan.isnet.net.tr) iletir. Uygulama bu adresle mutlak yönlendirme yapınca
+    tarayıcı dışarıdan çözülmeyen adrese gider. proxy_redirect bu yönlendirmeleri göreli yapar;
+    absolute_redirect off olmadan nginx göreli adresi kendi host:port'uyla yeniden mutlak yapar.
+    """
+    return f"""user root;
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events {{}}
+http {{
+  access_log off;
+  absolute_redirect off;
+  client_max_body_size 1g;
+  map $http_upgrade $connection_upgrade {{ default upgrade; '' close; }}
+  server {{
+    listen {dinle};
+    location / {{
+      proxy_pass http://{upstream};
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection $connection_upgrade;
+      proxy_buffering off;
+      proxy_read_timeout 3600s;
+      proxy_send_timeout 3600s;
+      proxy_redirect ~^https?://[^/]+\\.kaptan\\.isnet\\.net\\.tr(?::\\d+)?(/.*)$ $1;
+    }}
+  }}
+}}
+"""
+
+
+def relay_duzelt(a) -> dict:
+    """Hedef pod'un önüne ayrı bir nginx pod'u açar; dışarıdan bu pod'un bağlantısı kullanılır."""
+    hedef = pod_bul(a.pod, a.proje)
+    tenant = hedef.get("tenant_id") or proje_id(a.proje)
+    ad = a.ad or (hedef["name"][:36] + "-relay")
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{1,40}[a-z0-9])", ad):
+        raise KaptanHata(f"Pod adı uygun değil: {ad}. --ad ile ver.")
+    if ad in [p.get("name") for p in podlar(tenant)]:
+        raise KaptanHata(f"Bu projede '{ad}' adlı pod zaten var.")
+    z = zone(a.zone)
+    skular = katalog(z)
+    sec = next((s for s in skular if s["sku_code"] == a.sku), None)
+    if not sec or not sec.get("sellable"):
+        raise KaptanHata(f"'{a.sku}' şu an alınamıyor. Alınabilir: {[s['sku_code'] for s in skular if s.get('sellable')]}")
+    upstream = f"{hedef['name']}-svc:{a.port}"
+    g = {"tenant_id": tenant, "name": ad, "image": RELAY_NGINX_IMAJ, "zone_id": z, "sku_code": a.sku,
+         "command": ["nginx", "-c", "/etc/kaptan-relay.conf", "-g", "daemon off;"],
+         "files": [{"path": "/etc/kaptan-relay.conf", "content": relay_nginx_conf(upstream)}],
+         "ports": [{"container_port": RELAY_NGINX_PORT, "protocol": "TCP", "name": "http"}],
+         "web_port": RELAY_NGINX_PORT, "expose_ingress": True, "allow_internet_egress": True}
+    if a.kuru:
+        return {"kuru_calisma": True, "govde": {**g, "files": [{"path": "/etc/kaptan-relay.conf", "content": "<nginx yapılandırması>"}]},
+                "upstream": upstream, "saatlik_ucret_usd": sec.get("hourly_price")}
+    sonuc = _olustur(g, sec, a.bekleme, False, "", _bakiye_uyarisi(sec.get("hourly_price") or 0))
+    sonuc.update({"upstream": upstream,
+                  "sonraki_adim": f"Hedef pod `ports` ile {a.port} portunu açmış olmalı. Bağlantı: kaptan.py erisim --pod {ad}. "
+                                  f"Kullanıcı artık {hedef['name']} yerine {ad} bağlantısını kullanır. "
+                                  f"nginx loglarında 'host not found in upstream' varsa hedefin servisi yok (ports verilmemiş)."})
+    return sonuc
 
 
 # ----------------------------------------------------------------- kurulum, doktor
@@ -811,6 +893,8 @@ def main(argv=None) -> int:
     p.add_argument("--volume", type=int, help="volume GiB (varsayılan şablonunki; 0 = volume yok)")
     p.add_argument("--bekleme", type=int, default=300); p.add_argument("--kuru", action="store_true")
     p.add_argument("--zorla", action="store_true", help="testte çalışmamış şablonu yine de aç")
+    p.add_argument("--relay-duzelt", action="store_true",
+                   help="önüne nginx pod'u da aç (uygulama girişten sonra iç adrese yönlendiriyorsa; bkz. relay-duzelt)")
 
     p = ekle("calistir", "pod'da kısa komut (≤300 sn)", pod=True); p.add_argument("cmd"); p.add_argument("--sure", type=int, default=120)
     p = ekle("arkaplan", "uzun iş: pod'da arka planda başlat, log'a yaz", pod=True); p.add_argument("isim"); p.add_argument("cmd")
@@ -827,6 +911,10 @@ def main(argv=None) -> int:
         ekle(ad, f"pod {y}", pod=True)
     p = ekle("uyut", "uyut: faturalama durur, konteyner diski SİLİNİR, volume kalır", pod=True); p.add_argument("--dakika", type=int, help="şu kadar dakika sonra uyan")
     p = ekle("dis-erisim", "çalışan pod'un portunu relay ile dışarı aç", pod=True); p.add_argument("port", type=int)
+    p = ekle("relay-duzelt", "uygulama girişten sonra iç adrese (*.kaptan.isnet.net.tr) yönlendiriyorsa önüne nginx pod'u aç", pod=True)
+    p.add_argument("--port", type=int, required=True, help="hedef pod'da uygulamanın portu (pod `ports` ile açılmış olmalı)")
+    p.add_argument("--ad", help="nginx pod'unun adı (varsayılan <pod>-relay)"); p.add_argument("--sku", default="cpu.std-1")
+    p.add_argument("--zone"); p.add_argument("--bekleme", type=int, default=300); p.add_argument("--kuru", action="store_true")
     ekle("erisim", "relay erişim URL'si üret (token'ı yeniler; URL 600 izinli dosyaya yazılır)", pod=True)
     p = ekle("sil", "pod'u sil (geri alınamaz)", pod=True); p.add_argument("--evet", action="store_true", help="onay")
     p.add_argument("--volume-de", action="store_true", help="bağlı volume'ü de sil (veri gider)")
@@ -947,6 +1035,8 @@ def main(argv=None) -> int:
         p = pod_bul(a.pod, a.proje)
         veri(istek(f"/pods/{p['id']}/expose", {"web_port": a.port}, "POST"))
         print(f"{p['name']} portu {a.port} relay'e açıldı. Uygulama 0.0.0.0'a bind olmalı. URL için: kaptan.py erisim --pod {p['name']}")
+    elif k == "relay-duzelt":
+        yaz(relay_duzelt(a))
     elif k == "erisim":
         p = pod_bul(a.pod, a.proje)
         tam = veri(istek(f"/pods/{p['id']}"))

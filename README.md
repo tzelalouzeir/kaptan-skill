@@ -1,6 +1,6 @@
 <div align="center">
 
-# ⚓ Kaptan Skill
+<img src="assets/banner.svg" alt="kaptan-skill" width="760">
 
 **Claude Code ile Gao Kaptan GPU bulutunu konuşarak kullan.**
 
@@ -30,7 +30,7 @@ Kaptan'ı API ya da Claude üzerinden kullananların sık takıldığı noktalar
 | Pod açıldı ama `/data` yok | Proje kotası doluyken volume sessizce atlanıyor. Araç bunu yakalar ve uyarır |
 | Uzun iş yarıda kalıyor ya da iki kez çalışıyor | Komut API'si en çok 300 sn bekler ve tekrar gönderilince işi ikinci kez başlatır. Uzun işler arka planda, log'lu başlar |
 | Hesap 429 kilidine düşüyor | Token önbelleğe alınır ve yenilenir; her komutta giriş yapılmaz |
-| Arayüz dışarıdan açılmıyor, giriş sonrası "siteye ulaşılamıyor", sekmede başka pod'un uygulaması | Relay'in nasıl çalıştığı canlı testle belgelendi (çerez, base URL); Claude önce sorunun hangi katmanda olduğunu kanıtlar, nginx/ek pod gibi geçici çözümlere atlamaz |
+| Arayüz dışarıdan açılmıyor, giriş sonrası "siteye ulaşılamıyor", sekmede başka pod'un uygulaması | Relay'in nasıl çalıştığı canlı testle belgelendi (çerez, iç adres, base URL); Claude önce sorunun hangi katmanda olduğunu kanıtlar, gerekiyorsa `relay-duzelt` ile önüne doğru yapılandırılmış bir nginx pod'u koyar |
 | Elinde `docker run`, `docker-compose.yml` ya da Kubernetes YAML var | Her konteyneri pod'a çevirme tablosu; pod'lar `<ad>-svc:<port>` ile konuşur |
 | Panel kataloğundaki şablon ne istiyor, çalışıyor mu? | 65 şablonun tanımı ve test sonucu; `sablon-ac` paneldekiyle aynı isteği atar |
 | GPU pod'u açık unutuldu | Pod açarken bakiye uyarısı, iş bitince otomatik uyutma, oturum başında hatırlatma |
@@ -121,6 +121,7 @@ kaptan sablon-ac jupyter --ad defter
 | `loglar`, `olaylar` | Konteyner logları; Kubernetes olayları |
 | `baslat`, `durdur`, `yeniden-baslat`, `uyut`, `uyandir` | Yaşam döngüsü |
 | `dis-erisim PORT`, `erisim` | Relay ile dışarı aç; erişim URL'sini 600 izinli dosyaya yaz |
+| `relay-duzelt --port P` | Uygulama girişten sonra iç adrese yönlendiriyorsa önüne nginx pod'u |
 | `sil --evet [--volume-de]` | Pod'u (ve istenirse volume'ü) sil |
 | `volumeler`, `volume-ac`, `volume-sil` | Kalıcı diskler |
 | `llm "metin"`, `modeller` | OpenAI uyumlu Qwen çağrısı |
@@ -143,6 +144,7 @@ skills/kaptan/
   reference/api.md            Canlı API'ye karşı doğrulanmış uç noktalar, relay, pod'lar arası ağ
   reference/donusturme.md     docker run / compose / Kubernetes YAML → Kaptan
   reference/sablonlar.json    Panel şablonları + canlı test sonuçları
+  reference/relay-duzeltme.md İç adrese yönlendirme: teşhis, nginx çözümü, hata tablosu
   reference/sorun-giderme.md  Belirti → sebep → çözüm (arayüz teşhis sırası dahil)
 commands/                     /kaptan:kurulum, /kaptan:durum
 hooks/hooks.json              Oturum başı hatırlatması (çalışan pod ve harcama)

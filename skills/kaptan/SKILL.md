@@ -30,7 +30,7 @@ Belirtiden değil katmandan başla; ilk aklına gelen geçici çözümü (nginx 
 
 1. Pod: `K durum`, `K olaylar` (zamanlama, imaj çekme, OOMKilled).
 2. Uygulama: `K loglar`; pod'un içinden `K calistir "wget -qSO- -T5 http://127.0.0.1:PORT/..."`. İçeride de bozuksa sorun uygulamadadır (env, veritabanı, migration, bellek), relay'le ilgisi yoktur.
-3. Relay: `K erisim` ile yeni bağlantı, gizli pencerede aç; adres çubuğunda `kaptan.isnet.net.tr` ya da `http://` görünüyorsa base URL ayarı eksik.
+3. Relay: `K erisim` ile yeni bağlantı, gizli pencerede aç. Adres çubuğunda `...kaptan.isnet.net.tr` görünüyorsa uygulama iç adrese yönlendiriyor: önce uygulamanın public/base URL ayarını `https://kptnpods.isnet.net.tr` yap; yönlendirme kalırsa (sonu `/`'siz adresler gibi) `K relay-duzelt`. Teşhis komutları, iki çözüm ve çıkabilecek her hata: `reference/relay-duzeltme.md`.
 
 Her adımda gördüğün çıktıyı kullanıcıya kısaca söyle; tahmini bulgu gibi sunma. Ayrıntılı sıra: `reference/sorun-giderme.md` → "Arayüz açılmıyor".
 
@@ -46,7 +46,7 @@ K projeler | podlar | volumeler | bakiye | zonlar
 K pod-ac --ad egitim --sku h200-1g18 --imaj pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime \
          --acik-tut --internet --volume 20      # kuru deneme için --kuru; ENTRYPOINT argümanı: --arg=--model
 K sablonlar [--ara vllm] [--kategori Database] [--goster jupyter]   # panel şablonları + test sonuçları
-K sablon-ac jupyter --ad defter [--sku ...] [--env K=V] [--volume N] [--kuru]
+K sablon-ac jupyter --ad defter [--sku ...] [--env K=V] [--volume N] [--relay-duzelt] [--kuru]
 K durum --pod egitim
 K calistir --pod egitim "nvidia-smi -L"         # kısa iş, en çok 300 sn (--sure)
 K arkaplan --pod egitim train "cd /data/proje && python train.py"   # saatlerce sürebilir
@@ -56,6 +56,7 @@ K gonder --pod egitim proje.tgz /data/proje.tgz
 K al --pod egitim /data/sonuc.tgz sonuc.tgz
 K olaylar --pod egitim / loglar --pod egitim    # açılmayan pod'da ilk bakılacak yerler
 K dis-erisim --pod web 8000 && K erisim --pod web   # relay URL'si 600 izinli dosyaya yazılır
+K relay-duzelt --pod web --port 8000            # giriş sonrası iç adrese gidiyorsa önüne nginx pod'u (web-relay)
 K uyut | uyandir | durdur | baslat | yeniden-baslat --pod X
 K sil --pod X --evet [--volume-de]
 K llm "soru" [--model Qwen/Qwen3.8-27B-FP8]  /  K modeller
@@ -128,7 +129,8 @@ Kaptan'daki bütün fiyatlar ve bakiye **USD**'dir: `hourly_price`, `hourly_cost
 | `422 ... fields` | Alan adı/tipi yanlış. Alanlar `reference/api.md`'de; tahmin etme |
 | `calistir` "yanıt vermedi" | İş pod'da sürüyor olabilir. Tekrar gönderme; `ps` ile bak, gerekirse `arkaplan` ile baştan başlat |
 | kptnpods `401 Missing kaptan_subdomain / kaptan_token` | Bağlantı açılmamış, 8 saatlik çerez dolmuş ya da istemci çerez tutmuyor → `K erisim`; programlarda iki sorgu parametresini her istekte gönder |
-| Giriş sonrası "siteye ulaşılamıyor", adres `...kaptan.isnet.net.tr` | Uygulama mutlak URL üretiyor → public/base URL'yi `https://kptnpods.isnet.net.tr` yap |
+| Giriş sonrası "siteye ulaşılamıyor", adres `...kaptan.isnet.net.tr` | Relay uygulamaya iç adresi iletiyor. Önce public/base URL'yi `https://kptnpods.isnet.net.tr` yap; kalırsa `K relay-duzelt --pod X --port P` ve kullanıcıya `X-relay` bağlantısını ver (`reference/relay-duzeltme.md`) |
+| nginx `getpwnam("nginx") failed` / yönlendirmede `:port` / `host not found in upstream` | `reference/relay-duzeltme.md` → "Hata çıkarsa" |
 | Sekmede başka bir pod'un uygulaması görünüyor | Aynı tarayıcıda ikinci pod'un bağlantısı açılmış (çerez ezildi) → ayrı profil/gizli pencere |
 | Arayüz açılıyor, giriş 500 | Uygulama hatası (çoğunlukla veritabanı/migration); `K loglar`, içeriden aynı isteği dene |
 | Uygulamaya relay ile ulaşılamıyor (502/504) | Uygulama `127.0.0.1` dinliyor; `0.0.0.0`'a bind et. Relay yalnızca HTTP/WS taşır, ham TCP taşımaz |
@@ -136,6 +138,6 @@ Kaptan'daki bütün fiyatlar ve bakiye **USD**'dir: `hourly_price`, `hourly_cost
 | LLM `content: null` / boş cevap | Qwen düşünmeye bütçe harcadı; `--dusun`'u kaldır ya da `--max` artır |
 | LLM 429 | İstekleri paralel değil sıralı gönder |
 
-Ayrıntılı sorun giderme: `reference/sorun-giderme.md`. Uç noktalar, relay ve pod'lar arası ağ: `reference/api.md`. Docker/compose/Kubernetes çevirisi: `reference/donusturme.md`. Panel şablonları: `reference/sablonlar.json` (`K sablonlar`).
+Ayrıntılı sorun giderme: `reference/sorun-giderme.md`. Uç noktalar, relay ve pod'lar arası ağ: `reference/api.md`. Docker/compose/Kubernetes çevirisi: `reference/donusturme.md`. İç adrese yönlendirme ve nginx düzeltmesi: `reference/relay-duzeltme.md`. Panel şablonları: `reference/sablonlar.json` (`K sablonlar`).
 
 Resmi doküman: https://kptndocs.isnet.net.tr/docs. Dokümandaki bazı örnekler eski: `POST /pods` örneğinde `sku_code` yok, zone örneği `tr-ist1` ama canlı zone `isnet-tr1`. Çelişkide canlı API'ye güven (`K zonlar`, `K katalog`).

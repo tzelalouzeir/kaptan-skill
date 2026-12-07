@@ -364,6 +364,45 @@ class SablonTest(Temel):
             self.assertTrue({"slug", "image", "config", "test"} <= set(t), t.get("slug"))
 
 
+class RelayDuzeltTest(Temel):
+    def test_nginx_yapilandirmasi_tuzaklari_kapsar(self):
+        c = K.relay_nginx_conf("web-svc:4000")
+        for satir in ("user root;", "absolute_redirect off;", "proxy_pass http://web-svc:4000;", "proxy_set_header Host $host;",
+                      "proxy_set_header Upgrade $http_upgrade;", "proxy_buffering off;"):
+            self.assertIn(satir, c)
+        import re as _re
+        kural = _re.search(r"proxy_redirect ~(\S+) \$1;", c).group(1)
+        rx = _re.compile(kural)
+        self.assertEqual(rx.match("http://litellm-0a1b2c3d.kaptan.isnet.net.tr/ui/").group(1), "/ui/")
+        self.assertEqual(rx.match("http://x-1.kaptan.isnet.net.tr:4000/ui/login/").group(1), "/ui/login/")
+        self.assertIsNone(rx.match("https://kptnpods.isnet.net.tr/ui/"))
+
+    def test_hedef_servise_proxy_pod_acar(self):
+        kod, out, _, api = self.calistir("relay-duzelt", "--proje", "deneme", "--pod", "eski", "--port", "4000", "--bekleme", "0")
+        self.assertEqual(kod, 0)
+        g = next(v for y, yol, v in api.istekler if (y, yol) == ("POST", "/pods"))
+        self.assertEqual(g["name"], "eski-relay")
+        self.assertEqual(g["sku_code"], "cpu.std-1")
+        self.assertTrue(g["expose_ingress"])
+        self.assertEqual(g["web_port"], 8080)
+        self.assertEqual(g["ports"][0]["container_port"], 8080)
+        self.assertIn("proxy_pass http://eski-svc:4000;", g["files"][0]["content"])
+        self.assertEqual(json.loads(out)["upstream"], "eski-svc:4000")
+
+    def test_sablon_ac_relay_duzelt_iki_pod_acar(self):
+        f = Path(self.tmp.name) / "sablonlar.json"
+        f.write_text(json.dumps({"sablonlar": [{"slug": "web", "ad": "Web", "kategori": "x", "image": "nginx:1", "test": {"durum": "CALISTI"},
+                                                "config": {"gpu_type": "none", "memory_gb": 1, "cpu_cores": 1, "web_port": 3000,
+                                                           "ports": [{"containerPort": 3000}], "expose_ingress": True}}]}))
+        api = SahteAPI({("GET", "/pods?tenant_id=p1"): (200, {"data": [{"id": "y1", "name": "uyg", "tenant_id": "p1"}]})})
+        with mock.patch.object(K, "SABLON_DOSYASI", f), mock.patch.object(K, "podlar", side_effect=[[], [{"id": "y1", "name": "uyg"}], [{"id": "y1", "name": "uyg"}]]):
+            kod, out, err, api = self.calistir("sablon-ac", "web", "--proje", "deneme", "--ad", "uyg", "--bekleme", "0", "--relay-duzelt", api=api)
+        self.assertEqual(kod, 0, err)
+        adlar = [v["name"] for y, yol, v in api.istekler if (y, yol) == ("POST", "/pods")]
+        self.assertEqual(adlar, ["uyg", "uyg-relay"])
+        self.assertIn("relay_pod", json.loads(out))   # sahte API her pod için aynı adı döndürür
+
+
 class GirisTest(unittest.TestCase):
     def test_429_tekrar_denenmez(self):
         with tempfile.TemporaryDirectory() as d, \

@@ -1,6 +1,6 @@
 {
   "name": "kaptan",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Gao Kaptan (kaptan.isnet.net.tr) GPU bulutunu Claude Code'dan kullan: SKU seçimi, pod açma, uzun işler, dosya aktarımı, dış erişim, Qwen LLM.",
   "author": {
     "name": "tzelalouzeir"

@@ -53,7 +53,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -92,7 +92,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -130,7 +130,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -176,7 +176,7 @@
    },
    "notlar": [
     "100 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -229,7 +229,7 @@
    },
    "notlar": [
     "60 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -285,7 +285,7 @@
    },
    "notlar": [
     "80 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -337,7 +337,7 @@
    },
    "notlar": [
     "200 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -378,7 +378,7 @@
    },
    "notlar": [
     "60 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -417,7 +417,7 @@
    },
    "notlar": [
     "80 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -959,7 +959,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -997,7 +997,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1029,7 +1029,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1068,7 +1068,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1100,7 +1100,7 @@
     "hazir_sn": 19
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1297,7 +1297,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1336,7 +1336,7 @@
    },
    "notlar": [
     "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1385,7 +1385,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1427,7 +1427,7 @@
    },
    "notlar": [
     "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1466,7 +1466,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1637,7 +1637,7 @@
    },
    "notlar": [
     "Panel bunu ollama bağımlılığıyla kurar; tek başına açılınca bağımlılığı kendin kur ve env'e adresini yaz (`<pod>-svc:<port>`).",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1680,7 +1680,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1720,7 +1720,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1757,7 +1757,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1812,7 +1812,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1850,7 +1850,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1889,7 +1889,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1921,7 +1921,7 @@
     "sku": "cpu.std-2"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1959,7 +1959,7 @@
     "sku": "cpu.std-1"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -1991,7 +1991,7 @@
     "sku": "cpu.std-1"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2032,7 +2032,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2070,7 +2070,7 @@
     "durum": "DENENMEDI"
    },
    "notlar": [
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2159,9 +2159,9 @@
     "durum": "BAGIMLI"
    },
    "notlar": [
-    "Ayrı Postgres pod'u ister. Panel şablonunun komutu şu an bozuk (prisma tabloları kuramıyor) ve PROXY_BASE_URL eksik. Çalışan kurulum: reference/donusturme.md → \"Örnek: LiteLLM + Postgres\".",
+    "Ayrı Postgres pod'u ister. Panel şablonunun komutu şu an bozuk (prisma tabloları kuramıyor), PROXY_BASE_URL eksik ve /ui yönlendirmesi iç adrese gidiyor. Canlı denenmiş kurulum: reference/donusturme.md → \"Örnek: LiteLLM + Postgres\" + `relay-duzelt`.",
     "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2217,7 +2217,7 @@
    },
    "notlar": [
     "Arkasında çalışan vLLM pod'ları ister; args içindeki NAMESPACE ve pod adlarını kendi değerlerinle değiştir.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2360,7 +2360,7 @@
    },
    "notlar": [
     "Panelin çok bileşenli \"Multica\" tarifinin parçası; tek başına açılmaz.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2552,7 +2552,7 @@
    "notlar": [
     "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister.",
     "200 GiB volume istiyor; bazı projelerin depolama kotası 50 GiB (`UYARI_VOLUME_YOK`). Gerekirse --volume ile küçült.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   },
   {
@@ -2653,7 +2653,7 @@
    "notlar": [
     "Panelin bir tarifinin parçası; LLM uç noktası/anahtar gibi girdiler ister.",
     "Şablon 8 GiB RAM istiyor; en büyük CPU paketi 4 GiB. Bellek yetmezse OOMKilled olur.",
-    "Dışarıdan kptnpods relay'i ile açılır. Uygulama kendi adresini mutlak URL olarak üretiyorsa (giriş sonrası yönlendirme, webhook, e-posta linki) \"public/base URL\" ayarını https://kptnpods.isnet.net.tr yap."
+    "Dışarıdan kptnpods relay'i ile açılır. Giriş sonrası ya da bir menüde tarayıcı `...kaptan.isnet.net.tr` adresine giderse: uygulamanın public/base URL ayarını https://kptnpods.isnet.net.tr yap; yine olursa `sablon-ac ... --relay-duzelt` (reference/relay-duzeltme.md)."
    ]
   }
  ]
