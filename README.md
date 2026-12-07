@@ -98,7 +98,7 @@ kaptan uyut --pod egitim
 | `kurulum` | Giriş bilgileri sihirbazı (parola gizli) |
 | `doktor` | Python, bilgiler, erişim, giriş, proje, bakiye, stok kontrolü |
 | `giris` / `cikis [--hepsi]` | Token'ı yenile / sil |
-| `katalog [--hepsi]` | Paketler: vCPU, RAM, disk, MIG, ₺/saat, stok |
+| `katalog [--hepsi]` | Paketler: vCPU, RAM, disk, MIG, USD/saat, stok |
 | `bekleme-listesi SKU` | Tükenmiş paket için sıraya gir |
 | `projeler`, `proje-ac AD` | Projeler |
 | `bakiye`, `zonlar` | Bakiye ve saatlik harcama; zone listesi |

@@ -16,7 +16,7 @@ Bu skill yüklendiğinde gösterilen temel dizindeki `scripts/kaptan.py`. Yalnı
 ```bash
 K doktor                     # kurulum/giriş/bakiye/stok kontrolü: Kaptan işinde ilk komut
 K giris                      # bilgileri dener, token'ı önbelleğe alır (~/.cache/kaptan/)
-K katalog                    # satın alınabilir paketler: SKU, vCPU, RAM, MIG, ₺/saat
+K katalog                    # satın alınabilir paketler: SKU, vCPU, RAM, MIG, USD/saat
 K projeler | podlar | volumeler | bakiye | zonlar
 K pod-ac --ad egitim --sku h200-1g18 --imaj pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime \
          --acik-tut --internet --volume 20      # kuru deneme için --kuru
@@ -54,6 +54,10 @@ Kaptan'la ilgili ilk işte `K doktor` çalıştır. Python, giriş bilgisi, eri�
 5. Kaybolmaması gereken her şey için `--volume N` (GiB, `/data`'ya bağlanır). Konteyner diski yeniden başlatma, uyutma ve durdurmada silinir.
 6. `K pod-ac ...` çıktısında `UYARI_VOLUME_YOK` varsa proje depolama kotası dolu demektir. Kullanıcıya `K volumeler` listesini göster; silmeye o karar verir.
 7. Pod ilk açılışta platformun kök hazırlığını çalıştırır (`apt-get install sudo curl`). İnternetsiz pod'da bu birkaç dakika sürer; uygulama portu o arada cevap vermez. Bekle, panik yapma.
+
+## Para birimi
+
+Kaptan'daki bütün fiyatlar ve bakiye **USD**'dir: `hourly_price`, `hourly_cost`, `credit_balance`, `estimated_hourly_cost`, LLM token fiyatları. Panel de `$` gösterir. Kullanıcıya tutarları `$1.19/saat` biçiminde söyle; TL'ye çevirme, ₺ yazma. TL karşılığı sorulursa güncel kuru bilmediğini söyle ve panelin Faturalandırma → Ödeme sayfasına bakmasını öner.
 
 ## Uzun işler
 

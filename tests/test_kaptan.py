@@ -118,6 +118,27 @@ class PodAcTest(Temel):
         self.assertEqual(json.loads(out)["govde"]["storage"]["size"], "20Gi")
 
 
+class ParaBirimiTest(Temel):
+    def test_katalog_usd_gosterir(self):
+        api = SahteAPI({("GET", "/skus/catalog"): (200, {"data": KATALOG})})
+        _, out, _, _ = self.calistir("katalog", api=api)
+        self.assertIn("USD/saat", out)
+        self.assertIn("$0.0056", out)
+        self.assertNotIn("₺", out)
+
+    def test_bakiye_usd_alan_adlari(self):
+        api = SahteAPI({("GET", "/billing/balance"): (200, {"data": {"credit_balance": 12.5, "estimated_hourly_cost": 1.2}})})
+        _, out, _, _ = self.calistir("bakiye", api=api)
+        self.assertEqual(json.loads(out)["bakiye_usd"], 12.5)
+
+    def test_skill_metninde_tl_fiyat_yok(self):
+        kok = Path(__file__).resolve().parents[1]
+        for f in list((kok / "skills").rglob("*.md")) + list((kok / "docs").rglob("*.md")) + [kok / "README.md"]:
+            for satir in f.read_text(encoding="utf-8").splitlines():
+                if "₺" in satir:
+                    self.assertIn("₺ yazma", satir, f"{f.name}: {satir}")
+
+
 class GuvenlikTest(Temel):
     def test_podlar_token_basmaz(self):
         _, out, _, _ = self.calistir("podlar")

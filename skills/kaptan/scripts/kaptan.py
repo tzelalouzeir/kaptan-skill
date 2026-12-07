@@ -37,7 +37,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-SURUM = "1.1.0"
+SURUM = "1.1.1"
 AYAR_DOSYASI = Path.home() / ".config" / "kaptan" / "kaptan.env"
 TOKEN_DOSYASI = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kaptan" / "token.json"
 PARCA = 100_000          # gonder: exec başına base64 karakteri (tek argüman sınırı ~128 KB)
@@ -368,12 +368,12 @@ def pod_ac(a) -> dict:
             g["expose_ingress"] = True
 
     if a.kuru:
-        return {"kuru_calisma": True, "govde": g, "saatlik_ucret": sec.get("hourly_price")}
+        return {"kuru_calisma": True, "govde": g, "saatlik_ucret_usd": sec.get("hourly_price")}
 
     d = veri(istek("/pods", g, "POST", sure=180, tekrar=False))
     pid = d.get("id")
     sonuc = {"id": pid, "name": d.get("name"), "status": d.get("status"), "zone_id": z,
-             "sku_code": a.sku, "saatlik_ucret": sec.get("hourly_price")}
+             "sku_code": a.sku, "saatlik_ucret_usd": sec.get("hourly_price")}
     if a.bekleme and pid:
         bitis = time.time() + a.bekleme
         while time.time() < bitis:
@@ -503,7 +503,7 @@ def doktor() -> int:
             proje_id()
             sat(True, f"Varsayılan proje: {ayar('KAPTAN_PROJE')}")
         b = veri(istek("/billing/balance"))
-        sat(float(b.get("credit_balance") or 0) > 0, f"Bakiye: {b.get('credit_balance')} ₺",
+        sat(float(b.get("credit_balance") or 0) > 0, f"Bakiye: ${b.get('credit_balance')} (USD)",
             "Bakiye sıfır: yeni pod açılamaz. Panel → Faturalandırma → Ödeme")
         al_ = [s["sku_code"] for s in katalog() if s.get("sellable")]
         sat(bool(al_), f"Şu an alınabilir paketler: {al_}", "Hiç stok yok; `bekleme-listesi` kullan ya da sonra dene")
@@ -611,14 +611,14 @@ def main(argv=None) -> int:
         zs = veri(istek("/zones")); zs = zs.get("zones", zs) if isinstance(zs, dict) else zs
         yaz([{x: z.get(x) for x in ("zone_id", "display_name", "status", "user_deployable", "gpu_serving_mode", "default_storage_class")} for z in zs])
     elif k == "katalog":
-        print(f"{'SKU':<14}{'aile':<6}{'vCPU':>5}{'RAM GiB':>9}{'disk GiB':>10}  {'MIG':<9}{'₺/saat':>10}  durum")
+        print(f"{'SKU':<14}{'aile':<6}{'vCPU':>5}{'RAM GiB':>9}{'disk GiB':>10}  {'MIG':<9}{'USD/saat':>10}  durum")
         for s in katalog(a.zone):
             if not s.get("sellable") and not a.hepsi:
                 continue
             sh = s.get("shape") or {}
             durum = "ALINABILIR" if s.get("sellable") else "yok: " + ",".join(s.get("blocked_reasons") or [])
             print(f"{s['sku_code']:<14}{s.get('family',''):<6}{sh.get('vcpu',''):>5}{sh.get('memory_gib',''):>9}"
-                  f"{sh.get('local_storage_gib',''):>10}  {str(sh.get('mig_profile') or '-'):<9}{s.get('hourly_price',0):>10.4f}  {durum}  [{s['zone_id']}]")
+                  f"{sh.get('local_storage_gib',''):>10}  {str(sh.get('mig_profile') or '-'):<9}{'$' + format(s.get('hourly_price', 0), '.4f'):>10}  {durum}  [{s['zone_id']}]")
     elif k == "bekleme-listesi":
         yaz(veri(istek("/skus/waitlist", {"zone_id": zone(a.zone), "sku_code": a.sku, "quantity": 1}, "POST")))
     elif k == "projeler":
@@ -628,9 +628,11 @@ def main(argv=None) -> int:
         yaz({x: d.get(x) for x in ("id", "name", "status")})
     elif k == "bakiye":
         d = veri(istek("/billing/balance"))
-        yaz({x: d.get(x) for x in ("credit_balance", "estimated_hourly_cost", "is_low_balance", "active_sessions")})
+        yaz({"bakiye_usd": d.get("credit_balance"), "saatlik_harcama_usd": d.get("estimated_hourly_cost"),
+             "dusuk_bakiye": d.get("is_low_balance"), "aktif_pod": d.get("active_sessions")})
     elif k == "podlar":
-        yaz([{x: p.get(x) for x in ("name", "id", "status", "phase", "sku_code", "image", "hourly_cost")} for p in podlar(proje_id(a.proje))])
+        yaz([{**{x: p.get(x) for x in ("name", "id", "status", "phase", "sku_code", "image")}, "saatlik_usd": p.get("hourly_cost")}
+             for p in podlar(proje_id(a.proje))])
     elif k == "durum":
         p = veri(istek(f"/pods/{pid()}"))
         yaz({x: p.get(x) for x in ("name", "id", "status", "phase", "message", "reason", "sku_code", "mig_profile", "image", "zone_id",

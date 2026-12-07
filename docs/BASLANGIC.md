@@ -25,7 +25,7 @@ Ek bir Python paketi gerekmez; araç yalnızca standart kütüphaneyle çalış�
 
 1. https://kaptan.isnet.net.tr adresinde kayıt ol (e-posta + parola).
 2. Gelen e-postadaki bağlantıyla adresini doğrula. Doğrulanmamış hesap giriş yapamaz.
-3. Doğrulanan hesaba küçük bir **hoş geldin bakiyesi** tanımlanır. CPU paketleriyle denemeye yeter; GPU paketleri saatte birkaç ₺ tutar.
+3. Doğrulanan hesaba küçük bir **hoş geldin bakiyesi** tanımlanır. CPU paketleriyle denemeye yeter; GPU paketleri saatte 1-5 USD civarındadır. Fiyatlar ve bakiye **USD** cinsindendir.
 4. Bakiye yüklemek istersen: Panel → Faturalandırma → Ödeme (havale/EFT ya da kart). Bunun için profilde firma bilgileri ve KYB doğrulaması istenir. Deneme için gerekmez.
 5. İsteğe bağlı, LLM (Qwen) kullanacaksan: Panel → **LLM Servisi** → **Anahtarlar** → yeni anahtar. `sk-...` ile başlayan anahtarı bir kenara not et.
 
@@ -113,7 +113,7 @@ Claude Code'a "Kaptan kurulumumu kontrol et" de ya da terminalde `kaptan doktor`
 ✔ Kaptan'a erişim (https://kaptan.isnet.net.tr/api/v1)
 ✔ Giriş
 ✔ Projeler: ['kisisel']
-✔ Bakiye: 42.5 ₺
+✔ Bakiye: $42.5 (USD)
 ✔ Şu an alınabilir paketler: ['cpu.std-1', 'h200-1g35']
 · LLM API anahtarı yok (yalnızca `llm` için gerekli)
 

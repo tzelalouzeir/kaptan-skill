@@ -20,12 +20,13 @@ Belgelenmemiş bir alan gerekiyorsa panelin kendi isteğine bak: tarayıcı geli
 | İstek | Ne verir |
 |---|---|
 | `GET /zones` | `data.zones[]`: `zone_id` (ör. `isnet-tr1`), `status`, `user_deployable`, `gpu_serving_mode`, `storage_classes` |
-| `GET /skus/catalog[?zone_id=]` | **Paket listesi** (dokümanda yok). `data.skus[]`: `sku_code`, `family` (`cpu`/`mig`/…), `shape{vcpu, memory_gib, local_storage_gib, gpu_count, mig_profile}`, `hourly_price` (₺), `sellable`, `blocked_reasons` (ör. `sold_out`), `stock{available,total}`. Ayrıca `data.default_infra_sku_code` |
+| `GET /skus/catalog[?zone_id=]` | **Paket listesi** (dokümanda yok). `data.skus[]`: `sku_code`, `family` (`cpu`/`mig`/…), `shape{vcpu, memory_gib, local_storage_gib, gpu_count, mig_profile}`, `hourly_price` (**USD**/saat), `sellable`, `blocked_reasons` (ör. `sold_out`), `stock{available,total}`. Ayrıca `data.default_infra_sku_code` |
 | `POST /skus/waitlist` | `{"zone_id","sku_code","quantity":1}`: tükenmiş paket için bekleme listesi. `GET /skus/waitlist`, `DELETE /skus/waitlist/{id}` |
 | `GET /projects` | Projeler (`id` = pod isteklerindeki `tenant_id`) |
 | `POST /projects` | `{"name","zone_id"}` |
 | `GET /tenants/my-tenant` | Varsayılan kişisel proje |
-| `GET /billing/balance` | `credit_balance`, `estimated_hourly_cost`, `is_low_balance` |
+| `GET /billing/balance` | `credit_balance` (USD), `estimated_hourly_cost` (USD/saat), `is_low_balance` |
+| `GET /pricing` | Bileşen birim fiyatları, `currency: USD`. Paket fiyatı = vCPU × çekirdek-saat + RAM GB × GB-saat + disk GB × GB-saat (+ GPU/MIG) |
 | `GET /gpus/check-availability?gpu_type=mig&mig_profile=1g.18gb&zone_id=isnet-tr1` | Kapasite var mı |
 
 ## Pod oluşturma: `POST /pods`

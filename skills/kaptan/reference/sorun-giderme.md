@@ -12,7 +12,7 @@ Her durumda sıra aynıdır: `K durum` → `K olaylar` → `K loglar` → gereki
 
 **`Bu projenin depolama kotası yetersiz`.** Volume'ler proje kotasına sayılır. `K volumeler` ile listele. Hangi volume'ün silineceğine kullanıcı karar verir; silinen veri geri gelmez. Alternatif: kotası boş başka bir projede çalışmak.
 
-**Bakiye sıfır.** Yeni dağıtım engellenir, çalışan pod'lar askıya alınır. `K bakiye`. Yükleme panelden (havale/EFT ya da kart) yapılır; bakiye gelince askıya alınan pod'lar geri döner. Hoş geldin bakiyesi yalnızca küçük denemeler içindir; GPU paketleri saatte birkaç ₺ tutar.
+**Bakiye sıfır.** Yeni dağıtım engellenir, çalışan pod'lar askıya alınır. `K bakiye`. Yükleme panelden (havale/EFT ya da kart) yapılır; bakiye gelince askıya alınan pod'lar geri döner. Hoş geldin bakiyesi yalnızca küçük denemeler içindir; GPU paketleri saatte 1-5 USD civarındadır (`K katalog`).
 
 **Hesap/e-posta.** Kayıttan sonra e-posta doğrulanmadan tam erişim yoktur. Bakiye yükleme için firma bilgisi ve KYB gerekir; deneme için gerekmez.
 
